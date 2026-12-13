@@ -27,8 +27,6 @@ fn main() {
     for icon in ["icons/icon.ico", "icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns"] {
         println!("cargo:rerun-if-changed={icon}");
     }
-    // the commit this was built from, for the log: two builds of one version cannot be told apart
-    // otherwise (an RPM of the same version is not installed over the old one, 2026-12-12)
     let git = |args: &[&str]| std::process::Command::new("git").args(args).output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
     if let Some(dir) = git(&["rev-parse", "--absolute-git-dir"]) {
         println!("cargo:rerun-if-changed={dir}/HEAD");
