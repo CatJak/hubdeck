@@ -193,9 +193,7 @@ fn scan_once(shared: &Arc<Shared>, api: &mut HidApi, backoff: &mut Backoff, last
         if pictured && !shared_open {
             api.set_open_exclusive(false);
         }
-        // where the time of a slow start goes. Fedora, 2026-12-12: 16 s per module, all of it in the
-        // open, while a failing port on another USB bus kept the kernel busy (hidapi's libusb
-        // backend walks every USB device to open one); 4 s for nine modules on a working port
+        // timed, so a slow start can be logged step by step
         let started = Instant::now();
         let opened = api.open_path(&path);
         let open = started.elapsed();
