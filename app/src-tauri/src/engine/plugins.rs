@@ -123,6 +123,7 @@ impl Manifest {
                             "app" => ParamKind::App,
                             "target" => ParamKind::Target,
                             "hotkey" => ParamKind::Hotkey,
+                            "place" => ParamKind::Place,
                             _ => ParamKind::Text { multiline: false },
                         },
                         default: p.default.clone(),
@@ -1007,7 +1008,8 @@ mod tests {
             "actions": [
                 {"id": "count", "name": "Count presses", "inputs": ["press", "turn"],
                  "params": [{"key": "start", "label": "Start at", "type": "number", "default": 0, "min": 0, "max": 100},
-                            {"key": "mode", "label": "Mode", "type": "select", "default": "a", "options": [["a", "A"], ["b", "B"]]}]},
+                            {"key": "mode", "label": "Mode", "type": "select", "default": "a", "options": [["a", "A"], ["b", "B"]]},
+                            {"key": "where", "label": "Where", "type": "place", "default": ""}]},
                 {"id": "bad id!", "name": "Skipped"}
             ]
         }))
@@ -1018,6 +1020,7 @@ mod tests {
         assert_eq!(defs[0].group, "Counter");
         assert_eq!(defs[0].inputs, vec![InputKind::Press, InputKind::Turn]);
         assert!(matches!(defs[0].params[0].kind, ParamKind::Number { min, max, .. } if min == 0.0 && max == 100.0));
+        assert!(matches!(defs[0].params[2].kind, ParamKind::Place), "a plugin can ask for the city search");
         assert!(is_plugin_action(defs[0].id));
         assert!(!is_plugin_action("core.media"));
     }

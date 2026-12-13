@@ -44,7 +44,8 @@ Its actions then appear under "What should it do?" (the control's panel), in a g
 - `id` and action ids: letters, digits, `.`, `-`, `_`. A binding stores `<plugin id>/<action id>`.
 - `command` runs in the plugin's folder; a program in that folder wins over one on the `PATH`.
 - `inputs`: `press` (keys, knob and dial pushes), `turn` (knobs, rollers, the dial), `slide` (faders).
-- Param `type`: `text`, `multiline`, `number`, `select`, `app`, `target` (file or URL), `hotkey`.
+- Param `type`: `text`, `multiline`, `number`, `select`, `app`, `target` (file or URL), `hotkey`,
+  `place` (a city search, as in the weather; the value is `Name|lat|lon`).
   The inspector builds the form from them; the values arrive as `settings`.
 - `icon`: one of the built-in icon names (see the icon picker).
 - `permissions` (optional, top level): what the plugin uses, e.g. `["network", "files"]`. HubDeck
