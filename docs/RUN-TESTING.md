@@ -152,13 +152,14 @@ and the request with its answer (add `-i` to `curl` to see the status).
   monitor's turn and its "next value" press.
 - Gestures are not detected: run `keys.3:hold` to run the hold.
 - `feature/run-action` still refuses the system monitor off the deck as a whole; the press that
-  opens the system's monitor is allowed on this branch only.
+  opens the system's monitor is allowed on this branch only. The two branches are not kept one for
+  one: that stays so.
 
 ## What is next
 
 1. These steps on the real deck; fix what they find on both branches.
-2. Bring the system monitor change to `feature/run-action`, then open the pull request upstream
-   (proposed changelog line: "Other decks can run HubDeck's actions: a plugin or a script on the
+2. When it is wanted, the pull request upstream from `feature/run-action` as it is (proposed
+   changelog line: "Other decks can run HubDeck's actions: a plugin or a script on the
    local API can now run what any control of any profile does, or an action with settings of its
    own, without a press: `run`, also `POST /api/run`").
 3. The connector itself, in its own repository, in plain Node like the KDE Connect plugin: a core
