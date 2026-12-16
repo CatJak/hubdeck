@@ -67,6 +67,7 @@ pub mod profile;
 pub mod recorder;
 pub mod render;
 pub mod rules;
+mod run;
 mod saver;
 pub mod sdcatalog;
 pub mod sdlocal;
@@ -2678,6 +2679,12 @@ impl Worker {
             }
         }
         let Some(binding) = self.lock().binding(id).cloned() else { return };
+        self.fire_binding(id, binding, event);
+    }
+
+    /// What a press, turn or slide does once its binding is found: `id` is the control (a `run`
+    /// message's binding on no control has a place of its own, see `run.rs`).
+    fn fire_binding(&mut self, id: &str, binding: Binding, event: InputEvent) {
         if binding.action == actions::GAMES {
             if matches!(event, InputEvent::Press(true)) {
                 self.set_playing(true);
@@ -3793,6 +3800,23 @@ impl Worker {
             }
             "playGames" => {
                 self.set_playing(m["on"].as_bool().unwrap_or(true));
+                return;
+            }
+            "run" => {
+                // a stored binding or an action, run by a plugin or a script (`run.rs`): no hand
+                // touched the deck, so it wakes no screen, ends no screensaver and counts no press
+                let checked = {
+                    let s = self.lock();
+                    run::check(&s.store, s.active.as_deref(), &m)
+                };
+                match checked {
+                    Ok(r) => {
+                        for event in r.events {
+                            self.fire_binding(&r.id, r.binding.clone(), event);
+                        }
+                    }
+                    Err((_, message)) => plugins::send_to(plugin, serde_json::json!({"event": "error", "message": message})),
+                }
                 return;
             }
             other => {
