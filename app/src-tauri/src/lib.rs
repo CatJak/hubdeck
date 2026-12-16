@@ -311,8 +311,7 @@ pub fn run() {
         .manage(Deck::default())
         .setup(move |app| {
             let _ = engine::exec::APP.set(app.handle().clone());
-            let commit = env!("HUBDECK_COMMIT");
-            log::info!("HubDeck {}{} starting", app.package_info().version, if commit.is_empty() { String::new() } else { format!(" ({commit})") });
+            log::info!("HubDeck {} starting", app.package_info().version);
             log_panics();
             if testing.is_none() || automation::real_deck() {
                 take_the_deck_lock();
