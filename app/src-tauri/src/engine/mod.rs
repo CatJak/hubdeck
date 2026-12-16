@@ -3807,7 +3807,7 @@ impl Worker {
                 // touched the deck, so it wakes no screen, ends no screensaver and counts no press
                 let checked = {
                     let s = self.lock();
-                    run::check(&s.store, s.active.as_deref(), &m)
+                    run::check(&s, &m)
                 };
                 match checked {
                     Ok(r) => {
