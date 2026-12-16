@@ -64,6 +64,8 @@ export interface Look {
   iconDy?: number;
   /** The key's icon mirrored left to right (issue #10). */
   iconFlip?: boolean;
+  /** The picture drawn in the icon's color (`iconColor`, else `fg`): its shape filled with it; on Auto fit it stands as an icon. */
+  iconTint?: boolean;
   labelDx?: number;
   labelDy?: number;
   /** Looks by conditions, in order: while one holds, its look's fields win (`rules.rs`). */

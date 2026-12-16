@@ -265,6 +265,7 @@ fn binding_schema() -> Value {
     });
     // set after: one more field in the literal goes past `json!`'s recursion limit
     look["properties"]["iconFlip"] = json!({"type": "boolean", "description": "Keys: the icon mirrored left to right."});
+    look["properties"]["iconTint"] = json!({"type": "boolean", "description": "The picture (image) drawn in iconColor (else fg): its shape filled with that color, as a built-in icon is; it then shows like an icon unless fit is fill. For one-color icons; a picture on a solid background becomes a filled square."});
     json!({
         "type": "object",
         "required": ["action"],

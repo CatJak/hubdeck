@@ -1085,6 +1085,19 @@ function LookEditor({ look, onChange, screen, view, idPrefix = "look", program, 
             ))}
           </div>
           <p className="help">{t("look.fitHelp")}</p>
+          <div className="row wrap">
+            <label className="check">
+              <input type="checkbox" checked={!!look.iconTint} onChange={(e) => onChange({ ...look, iconTint: e.target.checked || undefined })} />
+              {t("look.iconTint")}
+            </label>
+            {look.iconTint && (
+              <label className="color">
+                <input type="color" value={look.iconColor ?? look.fg ?? HOUSE_LABEL} onChange={(e) => onChange({ ...look, iconColor: e.target.value })} />
+                {t("look.iconColor")}
+              </label>
+            )}
+          </div>
+          {look.iconTint && <p className="help">{t("look.iconTintHelp")}</p>}
         </div>
       )}
       {imageError && <p className="help">{imageError}</p>}

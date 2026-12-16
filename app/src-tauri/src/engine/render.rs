@@ -629,13 +629,13 @@ fn app_icons() -> &'static str {
     *APP_ICONS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Whether the look's picture stands like an icon (chosen, or a logo on Auto while app icons show
-/// as icons).
+/// Whether the look's picture stands like an icon (chosen, drawn in the icon's color on Auto, or a
+/// logo on Auto while app icons show as icons).
 fn picture_as_icon(look: &Look) -> bool {
     match look.fit.as_deref() {
         Some("icon") => true,
         Some("fill") => false,
-        _ => app_icons() == "icon" && look.image.as_deref().is_some_and(super::images::is_icon),
+        _ => look.icon_tint || (app_icons() == "icon" && look.image.as_deref().is_some_and(super::images::is_icon)),
     }
 }
 
@@ -645,9 +645,22 @@ fn picture_label<'a>(look: &Look, label: &'a str) -> &'a str {
     if look.fit.is_none() && app_icons() == "fill" && look.image.as_deref().is_some_and(super::images::is_icon) { "" } else { label }
 }
 
-/// An app's icon or a logo in an icon's place.
-fn logo_image(uri: &str, x: f32, y: f32, size: f32) -> String {
-    format!(r#"<image href="{uri}" x="{x}" y="{y}" width="{size}" height="{size}" preserveAspectRatio="xMidYMid meet"/>"#)
+/// An app's icon or a logo in an icon's place; `tint`: drawn in that color ([`tint_filter`]).
+fn logo_image(uri: &str, x: f32, y: f32, size: f32, tint: Option<&str>) -> String {
+    let (defs, filter) = tint_filter(tint);
+    format!(r#"{defs}<image href="{uri}" x="{x}" y="{y}" width="{size}" height="{size}" preserveAspectRatio="xMidYMid meet"{filter}/>"#)
+}
+
+/// A picture drawn in one color (`Look::icon_tint`): the filter that fills its shape (where it is
+/// not see-through) with `tint`, and the attribute that puts a picture through it; nothing for
+/// None. Named by its color, so keys drawn on one page share one definition and never another's.
+fn tint_filter(tint: Option<&str>) -> (String, String) {
+    let Some(c) = tint else { return (String::new(), String::new()) };
+    let id = format!("ktint{}", c.trim_start_matches('#'));
+    (
+        format!(r#"<defs><filter id="{id}" x="0" y="0" width="1" height="1"><feFlood flood-color="{c}"/><feComposite in2="SourceAlpha" operator="in"/></filter></defs>"#),
+        format!(r#" filter="url(#{id})""#),
+    )
 }
 
 fn text(x: f32, y: f32, size: f32, fg: &str, content: &str) -> String {
@@ -815,9 +828,11 @@ pub fn key_origin(index: usize) -> (f32, f32) {
 /// A picture filling a `size` square (cropped to fill, clipped to the square), with the label on a
 /// dark strip at the bottom.
 /// A picture filling the screen, with the label at the bottom on its own shadow; `round` (the dial):
-/// the label sits higher, where the round screen is wide enough.
-fn picture(uri: &str, size: f32, label: &str, fg: &str, label_px: f32, round: bool) -> String {
-    let mut out = format!(r#"<svg width="{size}" height="{size}" viewBox="0 0 {size} {size}"><image href="{uri}" width="{size}" height="{size}" preserveAspectRatio="xMidYMid slice"/></svg>"#);
+/// the label sits higher, where the round screen is wide enough; `tint`: drawn in that color.
+fn picture(uri: &str, size: f32, label: &str, fg: &str, label_px: f32, round: bool, tint: Option<&str>) -> String {
+    let (defs, filter) = tint_filter(tint);
+    let mut out =
+        format!(r#"<svg width="{size}" height="{size}" viewBox="0 0 {size} {size}">{defs}<image href="{uri}" width="{size}" height="{size}" preserveAspectRatio="xMidYMid slice"{filter}/></svg>"#);
     if !label.is_empty() {
         let strip = label_px * 1.7;
         let top = if round { size * 0.8 - strip } else { size - strip };
@@ -1014,12 +1029,14 @@ fn key_parts_plain(look: &Look) -> (String, String, String) {
     let over = over + &shine + &key_extras(look, s);
     let effect = look.label_effect.as_deref();
     let ic = color(look.icon_color.as_ref(), &fg);
+    // the picture in the icon's color, as a built-in icon would be drawn here
+    let tint = look.icon_tint.then_some(ic.as_str());
     // an app's icon or a logo stands where an icon would; other pictures fill the key
     let logo = look.image.as_deref().filter(|_| picture_as_icon(look)).and_then(super::images::uri);
     if logo.is_none()
         && let Some(uri) = look.image.as_deref().and_then(super::images::filled_uri)
     {
-        return (under, picture(&uri, s, picture_label(look, label), &fg, 11.5, false), over);
+        return (under, picture(&uri, s, picture_label(look, label), &fg, 11.5, false, tint), over);
     }
     if look.face {
         let (main, second) = label.split_once('\n').map(|(a, b)| (a, Some(b))).unwrap_or((label, None));
@@ -1055,7 +1072,7 @@ fn key_parts_plain(look: &Look) -> (String, String, String) {
         // moved by hand in the full editor
         let (x, y) = (x + look.icon_dx.clamp(-36, 36) as f32, y + look.icon_dy.clamp(-36, 36) as f32);
         let drawn = match (&logo, emoji, icon_name) {
-            (Some(uri), _, _) => logo_image(uri, x, y, new),
+            (Some(uri), _, _) => logo_image(uri, x, y, new, tint),
             (None, Some(e), _) => emoji_mark(e, x, y, new),
             (None, None, Some(i)) => icon(i, x, y, new, &ic),
             _ => String::new(),
@@ -1571,6 +1588,9 @@ pub fn dial_svg(look: &Look, value: Option<(Option<f32>, &str)>, rotation: i32) 
     let c = s / 2.0;
     let bg = color(look.bg.as_ref(), DEFAULT_BG);
     let fg = color(look.fg.as_ref(), DEFAULT_FG);
+    let ic = color(look.icon_color.as_ref(), &fg);
+    // the picture in the icon's color, as a built-in icon would be drawn here
+    let tint = look.icon_tint.then_some(ic.as_str());
     let body = match value {
         Some((None, caption)) => centered_label(caption, s, s, s * 0.78, &fg),
         Some((Some(v), caption)) => {
@@ -1594,15 +1614,14 @@ pub fn dial_svg(look: &Look, value: Option<(Option<f32>, &str)>, rotation: i32) 
         }
         None if !picture_as_icon(look) && look.image.as_deref().and_then(super::images::uri).is_some() => {
             let uri = look.image.as_deref().and_then(super::images::filled_uri).unwrap_or_default();
-            picture(&uri, s, picture_label(look, look.label.as_deref().unwrap_or("").trim()), &fg, 24.0, true)
+            picture(&uri, s, picture_label(look, look.label.as_deref().unwrap_or("").trim()), &fg, 24.0, true, tint)
         }
         None => {
             let label = look.label.as_deref().unwrap_or("").trim();
             let icon_name = look.icon.as_deref().filter(|n| icon_svg(n).is_some());
-            let ic = color(look.icon_color.as_ref(), &fg);
             let logo = look.image.as_deref().and_then(super::images::uri);
             let mark = |x: f32, y: f32, size: f32| match (&logo, icon_name) {
-                (Some(uri), _) => logo_image(uri, x, y, size),
+                (Some(uri), _) => logo_image(uri, x, y, size, tint),
                 (None, Some(i)) => icon(i, x, y, size, &ic),
                 _ => String::new(),
             };
@@ -2243,7 +2262,7 @@ mod tests {
         let mut out = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{}"><rect width="100%" height="100%" fill="#16141c"/>"##, pad * 3.0 + s * 2.0);
         for (i, (image, label)) in keys.iter().enumerate() {
             let x = pad + i as f32 * (s + gap);
-            let before = picture(&super::super::images::uri(image).unwrap(), s, label, DEFAULT_FG, 11.5, false);
+            let before = picture(&super::super::images::uri(image).unwrap(), s, label, DEFAULT_FG, 11.5, false, None);
             let look = Look { image: Some(image.clone()), label: Some(label.clone()), ..Look::default() };
             out += &format!(r#"<svg x="{x}" y="{pad}" width="{s}" height="{s}">{before}</svg><svg x="{x}" y="{}" width="{s}" height="{s}">{}</svg>"#, pad * 2.0 + s, key_body(&look, 0));
         }
@@ -2621,6 +2640,80 @@ mod tests {
         assert!(!key_svg(&base, 0).contains(&format!(r#"font-family="{}""#, escape(&font))));
         let missing = key_svg(&Look { font: Some("No Such Font 123".into()), ..base }, 0);
         assert!(!missing.contains("No Such Font"));
+    }
+
+    /// A one-color picture as an icon pack has them: a black square on a see-through 24 px SVG.
+    fn black_square_svg() -> String {
+        use base64::Engine as _;
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16"/></svg>"#;
+        format!("data:image/svg+xml;base64,{}", base64::engine::general_purpose::STANDARD.encode(svg))
+    }
+
+    #[test]
+    fn a_picture_can_be_drawn_in_the_icon_color() {
+        let pic = black_square_svg();
+        let base = Look { label: Some("Go".into()), image: Some(pic.clone()), fg: Some("#e6e4ee".into()), icon_color: Some("#79ecc6".into()), ..Look::default() };
+        let tint = |c: &str| {
+            let id = format!("ktint{}", &c[1..]);
+            (format!(r#"<filter id="{id}" x="0" y="0" width="1" height="1"><feFlood flood-color="{c}"/><feComposite in2="SourceAlpha" operator="in"/></filter>"#), format!(r#" filter="url(#{id})"/>"#))
+        };
+        let (filter, through) = tint("#79ecc6");
+        // off: drawn as before, an SVG picture on Auto filling the key, as an icon when chosen
+        let plain = key_svg(&base, 0);
+        assert!(!plain.contains("ktint") && plain.contains(&format!(r#"<image href="{pic}" width="72" height="72" preserveAspectRatio="xMidYMid slice"/>"#)), "{plain}");
+        let icon = key_svg(&Look { fit: Some("icon".into()), ..base.clone() }, 0);
+        assert!(!icon.contains("ktint") && icon.contains(&format!(r#"<image href="{pic}" x="21" y="8" width="30" height="30" preserveAspectRatio="xMidYMid meet"/>"#)), "{icon}");
+        // on Auto: it stands as an icon, filled with the icon's color
+        let on = Look { icon_tint: true, ..base.clone() };
+        let tinted = key_svg(&on, 0);
+        assert!(tinted.contains(&filter) && tinted.contains(&format!(r#"<image href="{pic}" x="21" y="8" width="30" height="30" preserveAspectRatio="xMidYMid meet"{through}"#)), "{tinted}");
+        assert_eq!(key_svg(&Look { fit: Some("icon".into()), ..on.clone() }, 0), tinted);
+        // on the whole key it stays filled, tinted all the same
+        let filled = key_svg(&Look { fit: Some("fill".into()), ..on.clone() }, 0);
+        assert!(filled.contains(&filter) && filled.contains(&format!(r#"width="72" height="72" preserveAspectRatio="xMidYMid slice"{through}"#)), "{filled}");
+        // without an icon color of its own: the label's; a skin's icon color wins as on its icons
+        assert!(key_svg(&Look { icon_color: None, fg: Some("#ff0000".into()), ..on.clone() }, 0).contains(&tint("#ff0000").1));
+        assert!(key_svg(&Look { skin: Some("film".into()), ..on.clone() }, 0).contains(&tint(FILM_INK).1));
+        // mirrored, moved and bigger like an icon
+        let moved = key_svg(&Look { icon_flip: true, icon_dx: 4, icon_size: Some("large".into()), ..on.clone() }, 0);
+        assert!(moved.contains("matrix(-1 0 0 1") && moved.contains(&through) && moved.contains(r#"x="20.5" y="3.5" width="39" height="39""#), "{moved}");
+        // a color from the profile cannot break out of the attribute
+        let bad = key_svg(&Look { icon_color: Some("#79ecc6\"/><script>".into()), ..on.clone() }, 0);
+        assert!(!bad.contains("script") && bad.contains(&tint("#e6e4ee").1), "{bad}");
+        // nothing changes without a picture: built-in icons are in that color already
+        let icon_only = Look { image: None, icon: Some("play".into()), ..base.clone() };
+        assert_eq!(key_svg(&Look { icon_tint: true, ..icon_only.clone() }, 0), key_svg(&icon_only, 0));
+        assert_eq!(dial_svg(&Look { icon_tint: true, ..icon_only.clone() }, None, 0), dial_svg(&icon_only, None, 0));
+        // the dial: as an icon on Auto, over the whole screen when filled
+        let dial = Look { label: None, ..base.clone() };
+        assert!(!dial_svg(&dial, None, 0).contains("ktint"));
+        let d = dial_svg(&Look { icon_tint: true, ..dial.clone() }, None, 0);
+        assert!(d.contains(&filter) && d.contains(&format!(r#"x="80" y="80" width="80" height="80" preserveAspectRatio="xMidYMid meet"{through}"#)), "{d}");
+        let d = dial_svg(&Look { icon_tint: true, fit: Some("fill".into()), ..dial }, None, 0);
+        assert!(d.contains(&filter) && d.contains(&format!(r#"width="240" height="240" preserveAspectRatio="xMidYMid slice"{through}"#)), "{d}");
+    }
+
+    /// resvg fills the picture's shape with the color: a black SVG and a black PNG come out in it.
+    #[test]
+    fn a_tinted_picture_is_drawn_in_that_color() {
+        use base64::Engine as _;
+        let square = image::RgbaImage::from_fn(24, 24, |x, y| if (4..20).contains(&x) && (4..20).contains(&y) { image::Rgba([0, 0, 0, 255]) } else { image::Rgba([0, 0, 0, 0]) });
+        let mut png = Cursor::new(Vec::new());
+        square.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let png = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png.get_ref()));
+        for (pic, tint) in [(black_square_svg(), "#79ecc6"), (png, "#79ecc6"), (black_square_svg(), "#1b1a20")] {
+            let look = Look { image: Some(pic), icon_tint: true, icon_color: Some(tint.into()), bg: Some("#000000".into()), ..Look::default() };
+            let img = Renderer::default().rgba(&key_svg(&look, 0), None).unwrap();
+            let want = rgb(tint).unwrap();
+            // no label: the picture stands in 16..56, its square in about 23..49
+            for (x, y) in [(25, 25), (36, 36), (47, 30)] {
+                let p = img.get_pixel(x, y);
+                let near = [p[0].abs_diff(want.0), p[1].abs_diff(want.1), p[2].abs_diff(want.2)].into_iter().all(|d| d <= 3);
+                assert!(near, "{tint} at {x},{y}: {p:?}");
+            }
+            let outside = img.get_pixel(19, 19);
+            assert!(outside[0] < 8 && outside[1] < 8 && outside[2] < 8, "around the shape the key shows: {outside:?}");
+        }
     }
 
     /// Where a placed label really stands: drawn alone (white on black, no icon) in every position,

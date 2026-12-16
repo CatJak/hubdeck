@@ -115,6 +115,11 @@ pub struct Look {
     /// killa8boll, 2026-11-01: "an option to flip an icon horizontally").
     #[serde(default, skip_serializing_if = "is_false")]
     pub icon_flip: bool,
+    /// The picture (`image`) drawn in the icon's color (`icon_color`, else `fg`): its shape, where it
+    /// is not see-through, filled with that color, as a built-in icon is. On Auto `fit` it stands as
+    /// an icon. Suits one-color icons; a picture on a solid background becomes a filled square.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub icon_tint: bool,
     /// The label moved from its place, in key pixels.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub label_dx: i8,
@@ -1058,6 +1063,17 @@ mod tests {
         assert_ne!(on.bg, b.look.bg);
         let custom = Binding { look_on: Some(Look { label: Some("MUTED".into()), ..Look::default() }), ..b };
         assert_eq!(custom.look_for(Some(true)).label.as_deref(), Some("MUTED"));
+    }
+
+    #[test]
+    fn a_picture_in_the_icon_color_is_saved_only_when_on() {
+        let look = Look { image: Some("a.svg".into()), ..Look::default() };
+        assert!(!serde_json::to_string(&look).unwrap().contains("iconTint"));
+        let on = Look { icon_tint: true, ..look };
+        let json = serde_json::to_value(&on).unwrap();
+        assert_eq!(json["iconTint"], true);
+        assert_eq!(serde_json::from_value::<Look>(json).unwrap(), on);
+        assert!(serde_json::from_str::<Look>(r#"{"image":"a.svg","iconTint":true}"#).unwrap().icon_tint);
     }
 
     #[test]

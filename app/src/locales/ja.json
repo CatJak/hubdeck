@@ -600,6 +600,8 @@
 "look.labelSize": "ラベルのサイズ",
 "look.iconSize": "アイコンのサイズ",
 "look.iconFlip": "アイコンを左右反転",
+"look.iconTint": "画像をアイコンの色で描く",
+"look.iconTintHelp": "単色のアイコン向け: 画像の形がこの色で塗られ、「自動」ではアイコンとして表示されます。背景が塗りつぶされた画像は塗りつぶされた四角になります。",
 "look.size.small": "小",
 "look.size.large": "大",
 "look.style.flat": "フラット",
