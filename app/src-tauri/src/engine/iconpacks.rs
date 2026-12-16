@@ -1,9 +1,9 @@
 //! Icon packs the user installs: pictures that show up as a category in the icon picker. Two
-//! formats are read: HubDeck's own (a folder or zip with `manifest.json`) and Elgato Stream Deck
-//! icon packs (`.streamDeckIconPack`: a zip with `<id>.sdIconPack/manifest.json`, `icons.json` and
-//! `icons/`). A pack is installed into `<data>/iconpacks/<id>/` as `pack.json` plus its pictures.
-//! Packs are never bundled with HubDeck; their licence is the pack author's. Format:
-//! `docs/ICON-PACKS.md`.
+//! formats are read: HubDeck's own (a folder or zip with `manifest.json`, or any folder of pictures
+//! without one, named after the folder) and Elgato Stream Deck icon packs (`.streamDeckIconPack`: a
+//! zip with `<id>.sdIconPack/manifest.json`, `icons.json` and `icons/`). A pack is installed into
+//! `<data>/iconpacks/<id>/` as `pack.json` plus its pictures. Packs are never bundled with HubDeck;
+//! their licence is the pack author's. Format: `docs/ICON-PACKS.md`.
 
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read};
@@ -100,7 +100,7 @@ struct IconEntry {
 }
 
 /// HubDeck's own `manifest.json`.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 struct Manifest {
     name: String,
     #[serde(default)]
@@ -206,15 +206,16 @@ fn read_files(path: &Path) -> Result<BTreeMap<String, Vec<u8>>, String> {
 /// A pack read from its files: its description and each picture (path in the installed pack, bytes).
 type Parsed<'a> = (Installed, Vec<(String, &'a Vec<u8>)>);
 
-fn parse(files: &BTreeMap<String, Vec<u8>>) -> Result<Parsed<'_>, String> {
-    // the pack's root: the shallowest folder with a manifest.json
-    let manifest_path = files
-        .keys()
-        .filter(|k| k.ends_with("manifest.json") && (k.as_str() == "manifest.json" || k.ends_with("/manifest.json")))
-        .min_by_key(|k| k.matches('/').count())
-        .ok_or("no manifest.json in the icon pack")?;
-    let root = manifest_path.trim_end_matches("manifest.json").to_string();
-    let manifest = &files[manifest_path];
+/// `folder`: the name of the folder the files come from (`None` for a zip). A folder without a
+/// `manifest.json` is a pack by that name, as if its manifest listed no icons.
+fn parse<'a>(files: &'a BTreeMap<String, Vec<u8>>, folder: Option<&str>) -> Result<Parsed<'a>, String> {
+    // the pack's root: the shallowest folder with a manifest.json (a folder without one: the folder itself)
+    let manifest_path = files.keys().filter(|k| k.ends_with("manifest.json") && (k.as_str() == "manifest.json" || k.ends_with("/manifest.json"))).min_by_key(|k| k.matches('/').count());
+    let (root, manifest) = match (manifest_path, folder) {
+        (Some(path), _) => (path.trim_end_matches("manifest.json").to_string(), Some(&files[path])),
+        (None, Some(_)) => (String::new(), None),
+        (None, None) => return Err("no manifest.json in the icon pack".into()),
+    };
     let mut pictures = Vec::new();
     let mut icons = Vec::new();
     let mut take = |path: &str, name: Option<String>, tags: Vec<String>| {
@@ -227,7 +228,7 @@ fn parse(files: &BTreeMap<String, Vec<u8>>) -> Result<Parsed<'_>, String> {
         icons.push(IconEntry { file: file.clone(), name: name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| stem(path)), tags });
         pictures.push((file, data));
     };
-    let installed = if let Some(list) = files.get(&format!("{root}icons.json")) {
+    let installed = if let (Some(manifest), Some(list)) = (manifest, files.get(&format!("{root}icons.json"))) {
         // Stream Deck: icons.json lists the pictures in icons/
         let sd: SdManifest = serde_json::from_slice(super::sdplugins::without_bom(manifest)).map_err(|e| format!("the Stream Deck manifest is not readable: {e}"))?;
         let list: Vec<SdIcon> = serde_json::from_slice(super::sdplugins::without_bom(list)).map_err(|e| format!("icons.json is not readable: {e}"))?;
@@ -236,7 +237,10 @@ fn parse(files: &BTreeMap<String, Vec<u8>>) -> Result<Parsed<'_>, String> {
         }
         Installed { name: sd.name, author: sd.author, version: sd.version, license: String::new(), source: "streamdeck".into(), icons }
     } else {
-        let m: Manifest = serde_json::from_slice(super::sdplugins::without_bom(manifest)).map_err(|e| format!("manifest.json is not readable: {e}"))?;
+        let m: Manifest = match manifest {
+            Some(manifest) => serde_json::from_slice(super::sdplugins::without_bom(manifest)).map_err(|e| format!("manifest.json is not readable: {e}"))?,
+            None => Manifest { name: folder.unwrap_or_default().to_string(), ..Default::default() },
+        };
         match m.icons {
             Some(list) => {
                 for icon in list {
@@ -265,10 +269,17 @@ fn packs_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("iconpacks")
 }
 
-/// Install a pack from a folder or zip into `<data>/iconpacks/<id>/`; never replaces one.
+/// The name of a pack made from a folder of pictures without a manifest: the folder's own name.
+fn folder_name(path: &Path) -> String {
+    path.file_name().map(|n| n.to_string_lossy().trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| "Icons".into())
+}
+
+/// Install a pack from a folder or zip into `<data>/iconpacks/<id>/`; never replaces one. A folder
+/// needs no `manifest.json`: without one, every picture in it is an icon.
 pub fn install(data_dir: &Path, source: &Path) -> Result<PackInfo, String> {
     let files = read_files(source)?;
-    let (pack, pictures) = parse(&files)?;
+    let folder = source.is_dir().then(|| folder_name(source));
+    let (pack, pictures) = parse(&files, folder.as_deref())?;
     let base = packs_dir(data_dir);
     let mut id = slug(&pack.name);
     let mut n = 2;
@@ -465,6 +476,37 @@ mod tests {
         assert_eq!((info.id.as_str(), info.count), ("my-pack", 2));
         let names: Vec<String> = icons(&data, "my-pack").unwrap().into_iter().map(|i| i.name).collect();
         assert_eq!(names, ["fire ball", "ice"]);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn installs_a_folder_of_pictures_without_a_manifest() {
+        let root = temp("plain");
+        let src = root.join("Fire Icons");
+        std::fs::create_dir_all(src.join("more")).unwrap();
+        std::fs::write(src.join("flame-big.svg"), b"<svg/>").unwrap();
+        std::fs::write(src.join("more/spark.svg"), b"<svg/>").unwrap();
+        std::fs::write(src.join("notes.txt"), b"text").unwrap();
+        let data = root.join("data");
+        let info = install(&data, &src).unwrap();
+        assert_eq!((info.id.as_str(), info.name.as_str(), info.author.as_str(), info.count), ("fire-icons", "Fire Icons", "", 2));
+        let pack = load(&data, "fire-icons").unwrap();
+        assert_eq!((pack.source.as_str(), pack.version.as_str(), pack.license.as_str()), ("hubdeck", "", ""));
+        let names: Vec<String> = icons(&data, "fire-icons").unwrap().into_iter().map(|i| i.name).collect();
+        assert_eq!(names, ["flame big", "spark"]);
+        // a path ending in a separator is the same folder; a folder with no name of its own gets one
+        assert_eq!(install(&data, &src.join("")).unwrap().name, "Fire Icons");
+        assert_eq!(folder_name(Path::new("/")), "Icons");
+        assert_eq!(folder_name(&root.join("  ")), "Icons");
+        // a folder with nothing to show still fails
+        let text = root.join("Text");
+        std::fs::create_dir_all(&text).unwrap();
+        std::fs::write(text.join("notes.txt"), b"text").unwrap();
+        assert!(install(&data, &text).unwrap_err().contains("no pictures"));
+        // a zip still needs its manifest
+        let zip = root.join("fire.zip");
+        std::fs::write(&zip, zip_of(&[("flame-big.svg", b"<svg/>"), ("more/spark.svg", b"<svg/>")])).unwrap();
+        assert_eq!(install(&data, &zip).unwrap_err(), "no manifest.json in the icon pack");
         let _ = std::fs::remove_dir_all(root);
     }
 

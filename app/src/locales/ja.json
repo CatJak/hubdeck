@@ -559,7 +559,7 @@
 "icons.packFile": "アイコンパック（zip または Stream Deck）",
 "icons.removePack": "このパックを削除",
 "icons.removePackConfirm": "このアイコンパックを削除しますか？その画像を使っているキーはそのまま残ります。",
-"icons.packHelp": "アイコンパック（+）: manifest.json の入った zip やフォルダー、または Stream Deck の .streamDeckIconPack。HubDeck にはパックは含まれていません。使用が許可されたパックを使ってください。",
+"icons.packHelp": "アイコンパック（+）: manifest.json の入った zip、画像の入ったフォルダー、または Stream Deck の .streamDeckIconPack。HubDeck にはパックは含まれていません。使用が許可されたパックを使ってください。",
 "connections.claudeConnect": "Claude Code を接続",
 "secret.save": "保存",
 "place.search": "検索",

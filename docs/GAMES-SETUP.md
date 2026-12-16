@@ -35,8 +35,8 @@ profile panel (click the active tab > the app list: pick the game while it runs)
 - **Pictures**: *Choose picture* takes PNG, JPG, WebP, SVG or an animated GIF; it fills the key and
   the label stays on top. Screenshots of the game's ability icons work well (keep them for your own
   use; do not share game artwork).
-- **Icon packs**: the + at the end of the icon tabs installs a pack: a zip or folder with
-  `manifest.json`, or a Stream Deck `.streamDeckIconPack`. Use packs you are allowed to use.
+- **Icon packs**: the + at the end of the icon tabs installs a pack: a zip with `manifest.json`, any
+  folder of pictures, or a Stream Deck `.streamDeckIconPack`. Use packs you are allowed to use.
 - **Style and color**: Flat, Gradient, Glass or Outline, and the color presets, set the key's frame;
   the label and text color sit on top.
 
