@@ -167,7 +167,8 @@ and the request with its answer (add `-i` to `curl` to see the status).
    local API can now run what any control of any profile does, or an action with settings of its
    own, without a press: `run`, also `POST /api/run`").
 3. The connector, in its own repository, in plain Node like the KDE Connect plugin (Node 22: its
-   own `WebSocket` and `fetch`, no packages to run). Planned 2026-12-17, nothing written yet.
+   own `WebSocket` and `fetch`, no packages to run): `github.com/CatJak/deck-link`. Milestone 1 is
+   written there (2026-12-17) and waits for a try on a real Stream Deck; its `HANDOFF.md` has the state.
    - **Milestone 1, a Stream Deck key runs a HubDeck action.** An OpenDeck plugin (`manifest.json`
      with `CodePath` a `.js` file, which OpenDeck starts with `node`; `PropertyInspectorPath` for
      the key's settings page). The plugin reads `api-token` and `api-http-port`, and gives the
