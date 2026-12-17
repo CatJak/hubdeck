@@ -19,10 +19,14 @@ Checked so far, on a Linux machine without a deck:
   and WebSocket requests as the docs say, and a small Stream Deck plugin heard `keyDown`, `keyUp`
   and `dialRotate`.
 
-Not checked anywhere: a real deck, a HubDeck that is not a test copy, Windows, macOS. A test copy
-runs only what stays inside HubDeck (pages, profiles, timers), so media keys, shortcuts, volume,
-Home Assistant and every plugin action other than the test one have never run through `run`. The
-steps below are that check.
+On a real deck (the owner's, 2026-12-17: Linux, this branch built as an rpm, two hubs attached):
+every step below passed, as he reported it. That includes the second hub with its lights (step 5)
+and the KDE Connect plugin's action run by its name, on no control (step 6): a HubDeck plugin's
+action does not need to be on a key to be run.
+
+Not checked anywhere: Windows, macOS, and `feature/run-action` on a real deck (the build tested was
+this branch). Home Assistant and Stream Deck plugins' actions other than the test one have not run
+through `run`.
 
 ## 1. Before you start
 
@@ -157,7 +161,7 @@ and the request with its answer (add `-i` to `curl` to see the status).
 
 ## What is next
 
-1. These steps on the real deck; fix what they find on both branches.
+1. Done 2026-12-17: these steps on the real deck (above); they found nothing to fix.
 2. When it is wanted, the pull request upstream from `feature/run-action` as it is (proposed
    changelog line: "Other decks can run HubDeck's actions: a plugin or a script on the
    local API can now run what any control of any profile does, or an action with settings of its
