@@ -20,7 +20,7 @@ Checked so far, on a Linux machine without a deck:
   and `dialRotate`.
 
 On a real deck (the owner's, 2026-12-17: Linux, this branch built as an rpm, two hubs attached):
-every step below passed, as he reported it. That includes the second hub with its lights (step 5)
+every step below passed, as the owner reported it. That includes the second hub with its lights (step 5)
 and the KDE Connect plugin's action run by its name, on no control (step 6): a HubDeck plugin's
 action does not need to be on a key to be run.
 
@@ -166,11 +166,24 @@ and the request with its answer (add `-i` to `curl` to see the status).
    changelog line: "Other decks can run HubDeck's actions: a plugin or a script on the
    local API can now run what any control of any profile does, or an action with settings of its
    own, without a press: `run`, also `POST /api/run`").
-3. The connector itself, in its own repository, in plain Node like the KDE Connect plugin: a core
-   with one adapter per app.
-   - HubDeck: `GET /api/catalog` and `GET /api/profiles/<id>` for the lists of actions and of
-     bindings already set, `POST /api/preview` for a key's picture, `POST /api/run` to run one.
-   - OpenDeck: a plugin whose key settings page lists HubDeck's actions; a device of its own
-     (`DeviceNamespace`, `registerDevice`, `keyDown`) for the way back.
-   - StreamController: its D-Bus `EmulateInput` one way, a small Python plugin the other
-     (`nekename/streamcontroller-opendeck` is the model).
+3. The connector, in its own repository, in plain Node like the KDE Connect plugin (Node 22: its
+   own `WebSocket` and `fetch`, no packages to run). Planned 2026-12-17, nothing written yet.
+   - **Milestone 1, a Stream Deck key runs a HubDeck action.** An OpenDeck plugin (`manifest.json`
+     with `CodePath` a `.js` file, which OpenDeck starts with `node`; `PropertyInspectorPath` for
+     the key's settings page). The plugin reads `api-token` and `api-http-port`, and gives the
+     settings page two lists: the bindings already set in every profile (`GET /api/profiles`,
+     `GET /api/profiles/<id>`) and every action (`GET /api/catalog`). The key keeps what was picked
+     (`{profile, control}` or `{action, params}`), shows HubDeck's own picture of it
+     (`POST /api/preview`) and sends `POST /api/run` at a press. A HubDeck without `run` answers
+     `POST /api/run {}` with 202 instead of 400: the key then says so. Tests against a fake HubDeck
+     and a fake OpenDeck, as the KDE Connect plugin's are.
+   - **Milestone 2, a HubDeck control runs an OpenDeck action.** The plugin registers a device of
+     its own in OpenDeck (`DeviceNamespace` in the manifest, `registerDevice`, `keyDown`, `keyUp`,
+     encoder events); OpenDeck actions are put on its keys. It hears HubDeck's controls as an API
+     client (`input` events) and presses the key a route names; the picture OpenDeck sends for that
+     key goes to the HubDeck control (`setImage`).
+   - **Milestone 3, StreamController.** Its D-Bus `EmulateInput` one way, a small Python plugin the
+     other (`nekename/streamcontroller-opendeck` is the model).
+   - Open: an action's settings form built from the catalog's params (milestone 1 starts with the
+     bindings already set, and an action with its defaults); a key that follows HubDeck's live
+     state, which `preview` does not give.
