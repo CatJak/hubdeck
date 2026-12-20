@@ -857,7 +857,7 @@ fn status(engine: &Engine, body: &Value) -> Answer {
 fn run(engine: &Engine, body: &Value) -> Answer {
     {
         let s = engine.lock();
-        super::run::check(&s.store, s.active.as_deref(), body)?;
+        super::run::check(&s, body)?;
     }
     let mut message = body.clone();
     message["event"] = json!("run");

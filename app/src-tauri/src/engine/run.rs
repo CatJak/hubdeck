@@ -6,19 +6,21 @@
 
 use serde_json::{Value, json};
 
+use super::Shared;
 use super::actions::{self, InputKind};
 use super::exec::InputEvent;
 use super::plugins;
-use super::profile::{Binding, Look, Store};
+use super::profile::{Binding, Look};
 use super::sdplugins;
 
 /// A `run` message, checked: the binding, the place it runs as, and the inputs it gets.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Run {
-    /// The control itself when the binding is one of the active profile's: it acts as a press of
-    /// that control would (its red corner, its toggle's side, its timer, the context its plugin
-    /// hears). Else a place no control of the deck has: `run.<profile id>/<control>` or
-    /// `run.<action>` ([`action_place`]).
+    /// The control itself when the binding is one of the profile its hub shows (`keys.3` on the
+    /// first hub, `h2/keys.3` on the second): it acts as a press of that control would (its red
+    /// corner, its toggle's side, its timer, the context its plugin hears). Else a place no control
+    /// of the deck has, on the control's hub: `run.<profile id>/<control>` (`h2/run.<profile
+    /// id>/keys.3`), or the first hub's `run.<action>` ([`action_place`]).
     pub id: String,
     pub binding: Binding,
     /// A press is a down, then an up for the actions that hear the release on the deck too.
@@ -54,35 +56,40 @@ fn action_place(action: &str, input: InputKind) -> String {
     format!("run.{action}/{control}")
 }
 
-/// Check a `run` message, `active` being the profile on the deck: `{profile?, control}` runs the
-/// binding stored under `control` in `profile` (an id or a name; omitted = the active one),
-/// `{action, params?}` an action with those settings; both take `kind` (`press`, the default:
-/// down and up; `down`, `up`, `turn`, `slide`) and `value` (a turn's detents, a slide's 0..100).
-/// An error is an HTTP status (400 a wrong message, 404 no such profile, binding or action) and
-/// what is wrong. While `run` is switched off every message is 403 `OFF`, before it is read: an
-/// empty one tells a client "off" (403) from "on" (400) without running anything.
-pub fn check(store: &Store, active: Option<&str>, m: &Value) -> Result<Run, (u16, String)> {
+/// Check a `run` message against what the hubs show: `{profile?, control}` runs the binding stored
+/// under `control` in `profile` (an id or a name; omitted = the one the control's hub shows),
+/// `{action, params?}` an action with those settings, on the first hub; both take `kind` (`press`,
+/// the default: down and up; `down`, `up`, `turn`, `slide`) and `value` (a turn's detents, a
+/// slide's 0..100). An error is an HTTP status (400 a wrong message, 404 no such profile, binding
+/// or action) and what is wrong. While `run` is switched off every message is 403 `OFF`, before it
+/// is read: an empty one tells a client "off" (403) from "on" (400) without running anything.
+pub fn check(s: &Shared, m: &Value) -> Result<Run, (u16, String)> {
+    let store = &s.store;
     if !store.settings.api_run {
         return Err((403, OFF.into()));
     }
     let given = |key: &str| m.get(key).filter(|v| !v.is_null());
     // `control` only: the `context` a plugin sends along is its own control, not what it runs
-    let (id, binding, on_deck) = match (given("control"), given("action")) {
+    let (id, binding, on_deck, hub) = match (given("control"), given("action")) {
         (Some(_), Some(_)) => return Err(bad("give a control or an action, not both")),
         (None, None) => return Err(bad("give a control (a binding stored in a profile) or an action")),
         (Some(control), None) => {
             let control = control.as_str().filter(|c| !c.is_empty()).ok_or_else(|| bad("control is a control id, e.g. keys.3"))?;
+            // the hub the control is on (`h2/keys.3` is the second's)
+            let (hub, rest) = crate::deck::split_hub(control);
             let profile = match given("profile") {
-                None => active.and_then(|id| store.profiles.get(id)).ok_or_else(|| not_found("no profile is active"))?,
+                None => s.profile_on(hub).ok_or_else(|| not_found("no profile is active"))?,
                 Some(p) => {
                     let name = p.as_str().ok_or_else(|| bad("profile is a profile id or name"))?;
                     store.profiles.get(name).or_else(|| store.profiles.values().find(|p| p.name == name)).ok_or_else(|| not_found(format!("no profile {name:?}")))?
                 }
             };
             let binding = profile.controls.get(control).filter(|b| !b.action.is_empty()).ok_or_else(|| not_found(format!("{control} runs nothing in profile {:?}", profile.name)))?;
-            let on_deck = active == Some(profile.id.as_str());
-            let id = if on_deck { control.to_string() } else { format!("run.{}/{control}", profile.id) };
-            (Some(id), binding.clone(), on_deck)
+            let on_deck = s.profile_id_on(hub) == Some(profile.id.as_str());
+            // off the deck it stays on its hub: the pages it turns, the lights it sets and its
+            // toggle's side are that hub's
+            let id = if on_deck { control.to_string() } else { crate::deck::on_hub(hub, &format!("run.{}/{rest}", profile.id)) };
+            (Some(id), binding.clone(), on_deck, hub)
         }
         (None, Some(action)) => {
             if given("profile").is_some() {
@@ -94,8 +101,8 @@ pub fn check(store: &Store, active: Option<&str>, m: &Value) -> Result<Run, (u16
                 Some(p) if p.is_object() => p.clone(),
                 Some(_) => return Err(bad("params is an object")),
             };
-            // its place goes with the input (below)
-            (None, Binding { action: action.to_string(), params, look: Look::default(), accel: false, look_on: None, swap_turns: false }, false)
+            // its place goes with the input (below), on the first hub
+            (None, Binding { action: action.to_string(), params, look: Look::default(), accel: false, look_on: None, swap_turns: false }, false, 1)
         }
     };
     // what GET /api/catalog lists: game mode only while games are enabled
@@ -103,12 +110,13 @@ pub fn check(store: &Store, active: Option<&str>, m: &Value) -> Result<Run, (u16
         .filter(|_| super::games::GAMES_ENABLED || binding.action != actions::GAMES)
         .ok_or_else(|| not_found(format!("unknown action {:?} (GET /api/catalog lists them)", binding.action)))?;
     if !on_deck && ON_ITS_CONTROL.contains(&binding.action.as_str()) {
-        return Err(bad(format!("{} shows on its own control: run it as a control of the active profile", binding.action)));
+        return Err(bad(format!("{} shows on its own control: run it as a control of a profile the deck shows", binding.action)));
     }
-    // a page key turns the pages of the profile on the deck
+    // a page key turns the pages of the profile its hub shows
     let page = actions::param_str(&binding.params, "page");
-    if binding.action == "core.page" && !page.is_empty() && !active.and_then(|id| store.profiles.get(id)).is_some_and(|p| p.pages.iter().any(|pg| pg.id == page)) {
-        return Err(not_found(format!("no page {page:?} in the active profile")));
+    if binding.action == "core.page" && !page.is_empty() && !s.profile_on(hub).is_some_and(|p| p.pages.iter().any(|pg| pg.id == page)) {
+        let shown = if hub > 1 { format!("the profile hub {hub} shows") } else { "the active profile".to_string() };
+        return Err(not_found(format!("no page {page:?} in {shown}")));
     }
     let kind = match given("kind") {
         None => "press",
@@ -148,11 +156,11 @@ pub fn check(store: &Store, active: Option<&str>, m: &Value) -> Result<Run, (u16
 
 #[cfg(test)]
 mod tests {
-    use super::super::profile::{Page, Profile, Settings};
+    use super::super::profile::{Page, Profile, Settings, Store};
     use super::*;
 
-    /// Two profiles, "Desk" (the active one, with a page) and "Stream", in a store whose folder does
-    /// not exist (nothing is written), with `run` switched on.
+    /// Three profiles, "Desk" (the active one, with a page), "Stream", and "Side" for the second hub
+    /// alone, in a store whose folder does not exist (nothing is written), with `run` switched on.
     fn store() -> Store {
         let dir = std::env::temp_dir().join(format!("hubdeck-run-{}", std::process::id()));
         let mut store = Store::load(&dir);
@@ -167,18 +175,35 @@ mod tests {
         desk.controls.insert("knobs.0".into(), binding(json!({"action": "", "look": {"led": "#ff0000"}})));
         desk.controls.insert("keys.5".into(), binding(json!({"action": "com.example.gone/count"})));
         desk.controls.insert("keys.6".into(), binding(json!({"action": "core.monitor", "params": {"press": "next"}})));
+        desk.controls.insert("h2/keys.3".into(), binding(json!({"action": "core.media", "params": {"command": "previous"}})));
         let mut stream = Profile::new("Stream");
         stream.id = "stream".into();
         stream.controls.insert("keys.3".into(), binding(json!({"action": "core.toggle", "params": {"first": [], "second": []}})));
         stream.controls.insert("keys.4".into(), binding(json!({"action": "core.timer"})));
         stream.controls.insert("dial".into(), binding(json!({"action": "core.volume", "params": {"target": "system"}})));
-        store.profiles.insert(desk.id.clone(), desk);
-        store.profiles.insert(stream.id.clone(), stream);
+        let mut side = Profile::new("Side");
+        side.id = "side".into();
+        side.hubs = vec![2];
+        side.pages.push(Page { id: "mix".into(), name: "Mix".into() });
+        side.controls.insert("h2/keys.3".into(), binding(json!({"action": "core.toggle", "params": {"first": [], "second": []}})));
+        side.controls.insert("h2/keys.4".into(), binding(json!({"action": "core.timer"})));
+        side.controls.insert("h2/keys.1".into(), binding(json!({"action": "core.page", "params": {"page": "mix"}})));
+        side.controls.insert("h2/mix/keys.0".into(), binding(json!({"action": "core.page", "params": {"page": ""}})));
+        for p in [desk, stream, side] {
+            store.profiles.insert(p.id.clone(), p);
+        }
         store
     }
 
+    /// The store with `active` picked for the whole deck (None: no profile at all).
+    fn shared(active: Option<&str>) -> Shared {
+        let mut s = Shared::new(store());
+        (s.active, s.home) = (active.map(str::to_string), active.map(str::to_string));
+        s
+    }
+
     fn run(m: Value) -> Result<Run, (u16, String)> {
-        check(&store(), Some("desk"), &m)
+        check(&shared(Some("desk")), &m)
     }
 
     #[test]
@@ -191,22 +216,24 @@ mod tests {
         let mut store = Store::load(&dir);
         assert!(!store.settings.api_run && !store.settings.call_switch, "the file was read");
         store.profiles = self::store().profiles;
+        let mut s = Shared::new(store);
+        (s.active, s.home) = (Some("desk".into()), Some("desk".into()));
         // every message is refused before it is read, so nothing runs, and the answer says what to
         // switch on and where: an empty one tells a client "off" from "on" (400) and from no `run`
         for m in [json!({"control": "keys.0"}), json!({"action": "core.media", "params": {"command": "next"}}), json!({"control": "keys.9"}), json!({})] {
-            assert_eq!(check(&store, Some("desk"), &m), Err((403, OFF.to_string())), "{m}");
+            assert_eq!(check(&s, &m), Err((403, OFF.to_string())), "{m}");
         }
         assert!(OFF.contains("\"Let other programs run your controls and actions\" in HubDeck's Settings > Plugins"));
         // switched on (the window saves it), the same messages are read and run as before
-        store.settings.api_run = true;
-        store.save_settings().unwrap();
-        assert_eq!(check(&store, Some("desk"), &json!({"control": "keys.0"})).unwrap().id, "keys.0");
-        assert_eq!(check(&store, Some("desk"), &json!({"control": "keys.9"})).unwrap_err().0, 404);
-        assert_eq!(check(&store, Some("desk"), &json!({})).unwrap_err().0, 400);
+        s.store.settings.api_run = true;
+        s.store.save_settings().unwrap();
+        assert_eq!(check(&s, &json!({"control": "keys.0"})).unwrap().id, "keys.0");
+        assert_eq!(check(&s, &json!({"control": "keys.9"})).unwrap_err().0, 404);
+        assert_eq!(check(&s, &json!({})).unwrap_err().0, 400);
         // kept for the next start; switched off again, it is left out of the file as before
         assert!(Store::load(&dir).settings.api_run);
-        store.settings.api_run = false;
-        store.save_settings().unwrap();
+        s.store.settings.api_run = false;
+        s.store.save_settings().unwrap();
         let file: Value = serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
         assert!(file.get("apiRun").is_none() && !Store::load(&dir).settings.api_run);
         let _ = std::fs::remove_dir_all(&dir);
@@ -241,10 +268,39 @@ mod tests {
         let turn = run(json!({"profile": "stream", "control": "dial", "kind": "turn", "value": -3})).unwrap();
         assert_eq!((turn.id.as_str(), turn.events), ("run.stream/dial", vec![InputEvent::Turn(-3)]));
         // the same profile while it is the active one runs as the control
-        assert_eq!(check(&store(), Some("stream"), &json!({"control": "keys.3"})).unwrap().id, "keys.3");
+        assert_eq!(check(&shared(Some("stream")), &json!({"control": "keys.3"})).unwrap().id, "keys.3");
         // with no active profile only a named one can be meant
-        assert_eq!(check(&store(), None, &json!({"control": "keys.3"})).unwrap_err().0, 404);
-        assert_eq!(check(&store(), None, &json!({"profile": "Stream", "control": "keys.3"})).unwrap().id, "run.stream/keys.3");
+        assert_eq!(check(&shared(None), &json!({"control": "keys.3"})).unwrap_err().0, 404);
+        assert_eq!(check(&shared(None), &json!({"profile": "Stream", "control": "keys.3"})).unwrap().id, "run.stream/keys.3");
+    }
+
+    #[test]
+    fn a_control_of_the_second_hub_runs_from_the_profile_that_hub_shows() {
+        // hub 2 shows Side (picked for it by hand), hub 1 Desk
+        let mut s = shared(Some("desk"));
+        s.hub_home.insert(2, "side".into());
+        let run = |m: Value| check(&s, &m);
+        let r = run(json!({"control": "h2/keys.3"})).unwrap();
+        assert_eq!((r.id.as_str(), r.binding.action.as_str()), ("h2/keys.3", "core.toggle"), "no profile named: hub 2's");
+        assert_eq!(run(json!({"profile": "Side", "control": "h2/mix/keys.0"})).unwrap().id, "h2/mix/keys.0");
+        assert_eq!(run(json!({"control": "h2/keys.4"})).unwrap().id, "h2/keys.4", "a timer on hub 2's own key");
+        assert!(run(json!({"control": "h2/keys.1"})).is_ok(), "a page of the profile hub 2 shows");
+        assert_eq!(run(json!({"control": "keys.0"})).unwrap().binding.action, "core.media", "hub 1 shows Desk");
+        // Desk's control of hub 2 runs off the deck but on hub 2: its pages, lights and toggle side
+        let off = run(json!({"profile": "Desk", "control": "h2/keys.3"})).unwrap();
+        assert_eq!((off.id.as_str(), off.binding.action.as_str()), ("h2/run.desk/keys.3", "core.media"));
+        assert_eq!(crate::deck::split_hub(&off.id), (2, "run.desk/keys.3"));
+        assert_eq!(run(json!({"profile": "Stream", "control": "keys.3"})).unwrap().id, "run.stream/keys.3", "hub 1's as before");
+        // an action runs on hub 1, and its page is the active profile's
+        assert_eq!(crate::deck::split_hub(&run(json!({"action": "core.media"})).unwrap().id).0, 1);
+        assert_eq!(run(json!({"action": "core.page", "params": {"page": "mix"}})).unwrap_err(), (404, "no page \"mix\" in the active profile".to_string()));
+        // with Desk on hub 2 as well, Desk's hub-2 control is on the deck and Side's are not
+        let one = shared(Some("desk"));
+        assert_eq!(check(&one, &json!({"control": "h2/keys.3"})).unwrap().binding.action, "core.media");
+        assert_eq!(check(&one, &json!({"control": "h2/keys.3"})).unwrap().id, "h2/keys.3");
+        assert_eq!(check(&one, &json!({"profile": "Side", "control": "h2/keys.3"})).unwrap().id, "h2/run.side/keys.3");
+        assert_eq!(check(&one, &json!({"profile": "Side", "control": "h2/keys.1"})).unwrap_err(), (404, "no page \"mix\" in the profile hub 2 shows".to_string()));
+        assert_eq!(check(&one, &json!({"profile": "Side", "control": "h2/keys.4"})).unwrap_err().0, 400, "Side's timer would show nowhere");
     }
 
     #[test]
