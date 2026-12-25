@@ -4,7 +4,7 @@ import { open } from "../confirm";
 import { invoke } from "@tauri-apps/api/core";
 import type { ControlRef, LiveState } from "../deck";
 import { KeyDesigner, type OtherKey } from "./KeyDesigner";
-import { audioChoices, withLook } from "../editing";
+import { audioChoices, keyPanels, keysModuleOf, keysModules, withLook } from "../editing";
 import { themeTitle, actionFits, ADVANCED_PARAMS, api, BACKGROUNDS, COMMON_SHORTCUTS, controlId, hasState, inWindow, offeredActions, groupColour, newBinding, pressable, TURN_PARAMS, usePreview, withMonitorNames, type ActionDef, type Binding, type CutOut, type DialFace, type EngineView, type Gesture, type AppInfo, type InstalledItem, type Look, type Mode, type MonitorName, type ParamDef, type Step, STEP_CONDITIONS } from "../engine";
 import { actionName, localizeAction, specialKeyName, t, useLanguage, type Key } from "../i18n";
 import { installedMatches } from "../installed";
@@ -1523,10 +1523,12 @@ export function Inspector({
   const control = selected ? controlId(selected.kind, selected.index, page, activeGesture) : null;
   const stored = control && profile ? profile.controls[control] ?? null : null;
   const [draft, setDraft] = useState<Binding | null>(stored);
-  // the other keys of this page that do something: where "Apply this look to other keys" can go
+  // the attached modules' other keys of this page that do something: where "Apply this look to other
+  // keys" can go (as in the full editor)
   const otherKeys: OtherKey[] =
     selected?.kind === "keys" && profile
-      ? Array.from({ length: 15 }, (_, i) => controlId("keys", i, page))
+      ? keyPanels(page, keysModules(live.deck.modules))
+          .flat()
           .filter((id) => id !== control && profile.controls[id])
           .map((id) => {
             const b = profile.controls[id];
@@ -1534,7 +1536,7 @@ export function Inspector({
             const def = view.catalog?.actions.find((a) => a.id === b.action);
             // a plugin's action is not in the catalog: the last word of its id ("…audiooutputswitch.toggle": Toggle)
             const last = b.action.split(/[/.]/).pop() ?? b.action;
-            return { id, name: `${n}. ${b.look?.label?.trim() || (def ? actionName(def) : last.charAt(0).toUpperCase() + last.slice(1))}` };
+            return { id, panel: keysModuleOf(id), name: `${n}. ${b.look?.label?.trim() || (def ? actionName(def) : last.charAt(0).toUpperCase() + last.slice(1))}` };
           })
       : [];
   // "Change": the chooser over a control that already does something
