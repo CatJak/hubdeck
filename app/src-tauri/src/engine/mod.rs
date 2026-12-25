@@ -36,6 +36,7 @@ pub mod doctor;
 pub mod elevated;
 pub(crate) mod exec;
 pub mod faces;
+pub mod filepick;
 mod finetimer;
 mod foreground;
 pub mod gallery;
