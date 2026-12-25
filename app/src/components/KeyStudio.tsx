@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, inTauri, inWindow, usePreview, type Binding, type EngineView, type Look } from "../engine";
+import { api, inTauri, inWindow, splitHub, usePreview, type Binding, type EngineView, type Look } from "../engine";
 import { keyPanels, keysModuleOf, withLook } from "../editing";
 import { save as saveDialog } from "../confirm";
 import { looksLike, templateOf } from "../lookTemplates";
@@ -242,9 +242,10 @@ export function KeyStudio({ view, control, modules, onClose }: { view: EngineVie
 
   // the attached modules' keys that do something on this page: tick them to change them together; two
   // keys modules are a panel of 5 x 3 each, in its own order, a key that does nothing keeping its place empty
-  const panels = profile ? keyPanels(page, modules) : [];
+  const hub = splitHub(control)[0];
+  const panels = profile ? keyPanels(page, modules, hub) : [];
   // the page has keys on a keys module that is not attached
-  const others = keyPanels(page, [0, 1].filter((m) => !modules.includes(m))).flat().some((id) => profile?.controls[id]);
+  const others = keyPanels(page, [0, 1].filter((m) => !modules.includes(m)), hub).flat().some((id) => profile?.controls[id]);
   const keyOf = (id: string) => (profile?.controls[id] ? { id, n: Number(id.split(".").pop()) + 1, look: profile.controls[id].look ?? {} } : null);
   const keys = panels.flat().filter((id) => profile?.controls[id]);
   const number = Number(control.split(".").pop()) + 1;

@@ -14,9 +14,9 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use super::Worker;
 use super::clips::{self, Kind};
 use super::profile::Binding;
-use super::{Worker, control_id};
 
 /// A key pressed this soon after something happened belongs to it.
 const AFTER: Duration = Duration::from_secs(30);
@@ -274,12 +274,13 @@ impl Worker {
 
     /// The profile, the keys to be seen and the one that mutes the microphone; none while nothing is to be learnt.
     fn next_view(&self) -> Option<(String, Vec<Place>, Option<String>)> {
-        let keys = self.keys_on_deck();
+        let keys = self.key_ids();
         let s = self.lock();
         // a draft that is tried and the tour are not the user's days
         let p = s.active_profile().filter(|_| s.store.settings.motion.next && s.trying.is_none() && !s.tour_dry_run)?;
-        let shown: Vec<Place> = (0..keys).map(|i| control_id(s.page.as_deref(), &format!("keys.{i}"))).filter_map(|c| p.controls.get(&c).map(|b| (c, mark(b)))).collect();
-        let mic = shown.iter().find(|(c, _)| p.controls.get(c).is_some_and(|b| b.action == "core.mic")).map(|(c, _)| c.clone());
+        // every hub's keys, each on the page its hub shows
+        let shown: Vec<Place> = keys.iter().map(|k| s.paged(k)).filter_map(|c| s.binding(&c).map(mark).map(|m| (c, m))).collect();
+        let mic = shown.iter().find(|(c, _)| s.binding(c).is_some_and(|b| b.action == "core.mic")).map(|(c, _)| c.clone());
         Some((p.id.clone(), shown, mic))
     }
 
@@ -294,7 +295,7 @@ impl Worker {
     pub(super) fn next_pressed(&mut self, id: &str) {
         let (profile, mark) = {
             let s = self.lock();
-            (s.active.clone().unwrap_or_default(), s.active_profile().and_then(|p| p.controls.get(id)).map(mark))
+            (s.profile_id_on(1).unwrap_or_default().to_string(), s.binding(id).map(mark))
         };
         self.next.pressed(id, mark.as_deref(), &profile, Instant::now());
         self.next_after(&Event::Pressed(id.into()));
@@ -310,8 +311,9 @@ impl Worker {
             }
         }
         let shown: Vec<String> = if self.next.lit.is_some() {
-            let page = self.lock().page.clone();
-            (0..self.keys_on_deck()).map(|i| control_id(page.as_deref(), &format!("keys.{i}"))).collect()
+            let keys = self.key_ids();
+            let s = self.lock();
+            keys.iter().map(|k| s.paged(k)).collect()
         } else {
             Vec::new()
         };
@@ -324,10 +326,10 @@ impl Worker {
         self.next.save(now);
     }
 
-    /// The key of a panel that is lit, and how bright. `first`: the panel's first key.
-    pub(super) fn next_key(&self, page: Option<&str>, first: usize) -> Option<(usize, u8)> {
+    /// The key of a panel that is lit, and how bright. `id`: the stored id of the panel's key `i`.
+    pub(super) fn next_key(&self, id: impl Fn(usize) -> String) -> Option<(usize, u8)> {
         let (control, on) = self.next.lit(Instant::now())?;
-        (0..15).find(|i| control_id(page, &format!("keys.{}", first + i)) == control).map(|i| (i, step(on)))
+        (0..15).find(|i| id(*i) == control).map(|i| (i, step(on)))
     }
 }
 

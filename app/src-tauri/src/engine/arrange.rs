@@ -495,7 +495,7 @@ impl Worker {
         let now = Instant::now();
         let whole = (t.zone == Zone::ALL).then_some(t.on);
         self.placed = Some(put(t.win.clone(), t.zone.on(t.on.free), t.zone.sides(), whole, None));
-        let dial = self.deck.snapshot().modules.iter().any(|m| m.kind == "dial");
+        let dial = self.deck.snapshot().modules.iter().any(|m| m.kind == "dial" && m.hub <= 1);
         self.beside = Beside::of(&t, now).filter(|_| dial);
         self.dial_dirty = true;
     }

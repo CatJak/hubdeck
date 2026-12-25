@@ -448,7 +448,7 @@ impl Worker {
     /// The edge in the moment's colour, breathing when it asks for the user.
     pub(super) fn moment_edge(&self, brightness: u8) -> Option<leds::Lights> {
         // nothing on the deck could put it away
-        let dial = self.deck.snapshot().modules.iter().any(|m| m.kind == "dial");
+        let dial = self.deck.snapshot().modules.iter().any(|m| m.kind == "dial" && m.hub <= 1);
         let m = self.moments.list.shown().filter(|_| dial)?;
         // a session that waits asks for ten seconds; the dial goes on saying it (`leds::ASKS_FOR`)
         if m.kind == Kind::Claude && m.came.elapsed() >= leds::ASKS_FOR {

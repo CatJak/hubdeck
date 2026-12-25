@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::Engine;
 use super::profile::{Profile, Store};
+use super::{Engine, Shared};
 
 const FILE: &str = "changes.json";
 /// Earlier versions kept, the newest first.
@@ -91,6 +91,10 @@ fn put(store: &mut Store, t: &Trial) -> Result<(), String> {
     let way = &t.ways[t.at];
     let mut copy = way.profile.clone();
     copy.id.clone_from(&t.id);
+    // it is tried on the hubs the profile it changes switches
+    if let Some(of) = t.target.as_ref().and_then(|id| store.profiles.get(id)) {
+        copy.hubs.clone_from(&of.hubs);
+    }
     if !store.settings.drafts.contains(&t.id) {
         store.settings.drafts.push(t.id.clone());
         store.save_settings().map_err(|e| e.to_string())?;
@@ -98,7 +102,7 @@ fn put(store: &mut Store, t: &Trial) -> Result<(), String> {
     store.save_profile(copy).map_err(|e| e.to_string())
 }
 
-/// Ends the trial in the store: kept, the copy becomes the profile (its id, its name and its programs stay the user's); else it goes.
+/// Ends the trial in the store: kept, the copy becomes the profile (its id, its name, its programs and its hubs stay the user's); else it goes.
 /// Returns the profile now on the deck and the list's new line.
 fn end(store: &mut Store, t: &Trial, keep: bool) -> Result<Option<Kept>, String> {
     // what the user did to the copy meanwhile is in it
@@ -113,6 +117,7 @@ fn end(store: &mut Store, t: &Trial, keep: bool) -> Result<Option<Kept>, String>
             now.id.clone_from(&old.id);
             now.name.clone_from(&old.name);
             now.apps.clone_from(&old.apps);
+            now.hubs.clone_from(&old.hubs);
         }
         None => now.id = uuid::Uuid::new_v4().to_string(),
     }
@@ -132,6 +137,7 @@ fn back(store: &mut Store, all: &[Kept], id: &str) -> Result<Kept, String> {
                 // renamed or given another program since: that was no part of the change
                 before.name.clone_from(&now.name);
                 before.apps.clone_from(&now.apps);
+                before.hubs.clone_from(&now.hubs);
             }
             store.save_profile(before).map_err(|e| e.to_string())?;
         }
@@ -163,6 +169,13 @@ pub fn sweep(store: &mut Store) {
     }
 }
 
+/// The hub that shows what a trial changes (or the trial itself), and the page it is on.
+fn place(s: &Shared, t: &Trial) -> (u16, Option<String>) {
+    let shows = |hub: u16| s.profile_id_on(hub).is_some_and(|id| t.is(id) || t.target.as_deref() == Some(id));
+    let hub = std::iter::once(1).chain(s.shown_by_hub().into_keys()).find(|h| shows(*h)).unwrap_or(1);
+    (hub, s.page_on(hub).map(str::to_string))
+}
+
 impl Engine {
     /// A change goes on the deck, on trial. One that was on trial before is let go.
     pub fn change_try(&self, target: Option<String>, ways: Vec<Way>) -> Result<Shown, String> {
@@ -184,35 +197,32 @@ impl Engine {
     fn show_change(&self, t: Trial) -> Result<Shown, String> {
         let shown = t.shown();
         let id = t.id.clone();
-        let page = {
+        let (hub, page) = {
             let mut s = self.lock();
             put(&mut s.store, &t)?;
+            let there = place(&s, &t);
             s.change = Some(t);
-            s.page.clone()
+            there
         };
         self.try_profile(Some(&id))?;
-        self.stay_on(page);
+        self.stay_on(hub, page);
         Ok(shown)
     }
 
     /// The page the user was on: a change of one of its keys must be seen.
-    fn stay_on(&self, page: Option<String>) {
-        let there = {
-            let s = self.lock();
-            page.filter(|p| s.active_profile().is_some_and(|a| a.pages.iter().any(|x| x.id == *p)))
-        };
-        if let Some(page) = there {
-            self.lock().page = Some(page);
+    fn stay_on(&self, hub: u16, page: Option<String>) {
+        if page.is_some() && self.lock().set_page_on(hub, page) {
             self.changed();
         }
     }
 
     /// Keep it, or go back to what was there.
     pub fn change_end(&self, keep: bool) -> Result<(), String> {
-        let (t, page) = {
+        let (t, (hub, page)) = {
             let mut s = self.lock();
             let Some(t) = s.change.take() else { return Ok(()) };
-            (t, s.page.clone())
+            let there = place(&s, &t);
+            (t, there)
         };
         // the try ends first: what showed before it comes back; not when something else has the deck by now
         if self.lock().trying.as_ref().is_some_and(|x| x.profile == t.id) {
@@ -225,7 +235,7 @@ impl Engine {
             self.activate(&profile)?;
         }
         self.changed();
-        self.stay_on(page);
+        self.stay_on(hub, page);
         Ok(())
     }
 

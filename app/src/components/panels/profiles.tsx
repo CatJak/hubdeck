@@ -1,6 +1,6 @@
 import { type ControlRef, type ModuleKind } from "../../deck";
 import { getLanguage, type Key, localizeError, localizePreset, t, useLanguage } from "../../i18n";
-import { api, type AppInfo, DISCORD, editProfile, type EngineView, type InstalledItem, type Moved, type PresetSummary, type Profile, type ProfileSummary, triedPresets } from "../../engine";
+import { api, type AppInfo, DISCORD, editProfile, type EngineView, hubsShowing, type InstalledItem, type Moved, type PresetSummary, type Profile, type ProfileSummary, triedPresets } from "../../engine";
 import { askInWindow, confirmed, told } from "../../confirm";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "../Icon";
@@ -402,6 +402,8 @@ export function ProfilesList({ view, onOpenProfile, onNewProfile, onPicked }: { 
           {g.rows.map((p) => {
             const icons = p.apps.map((a) => appIcon(apps, a)).filter(Boolean).slice(0, 3) as string[];
             const active = state.active === p.id;
+            // hubs showing different profiles: each profile says where it shows
+            const onHubs = hubsShowing(state, p.id, view.hubs ?? []);
             return (
               <li key={p.id} className={`prow${active ? " is-active" : ""}`} data-profile={p.id}>
                 {renaming?.id === p.id ? (
@@ -424,6 +426,11 @@ export function ProfilesList({ view, onOpenProfile, onNewProfile, onPicked }: { 
                       <small>
                         {/* its group says it is home; the one on the deck stands in another */}
                         {state.fallback === p.id && g.key !== "home" && <span className="tag">{t("profiles.home")}</span>}
+                        {onHubs.length > 0 && (
+                          <span className={`tag${active ? " is-acc" : ""}`} title={t("profiles.onHubHelp")}>
+                            {t("profiles.onHub", { hubs: onHubs.map((h) => view.hubLabel?.(h) ?? String(h)).join(", ") })}
+                          </span>
+                        )}
                         {state.autoMade?.includes(p.id) && <span className="tag is-acc">{t("auto.new")}</span>}
                         {p.apps.length > 0 && <span className="mono">{p.apps.join(", ")}</span>}
                       </small>

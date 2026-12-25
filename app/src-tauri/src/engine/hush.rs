@@ -220,15 +220,15 @@ impl Hush {
         self.taken.is_some()
     }
 
-    /// The key that stays lit, by its number.
-    pub fn key(&self) -> Option<usize> {
-        self.taken.as_ref()?.control.strip_prefix("keys.")?.parse().ok()
+    /// The control that began the break: its key stays lit.
+    pub fn control(&self) -> Option<&str> {
+        self.taken.as_ref().map(|t| t.control.as_str())
     }
 }
 
 /// Whether a touch during the break ends it: its own key or the dial; any press when neither is there any more.
 fn ends(control: &str, event: InputEvent, own: &str, reachable: bool) -> bool {
-    matches!(event, InputEvent::Press(true)) && (!reachable || control == own || control.starts_with("dial"))
+    matches!(event, InputEvent::Press(true)) && (!reachable || control == own || crate::deck::split_hub(control).1.starts_with("dial"))
 }
 
 impl Worker {
@@ -249,8 +249,8 @@ impl Worker {
     pub(super) fn hush_input(&mut self, control: &str, event: InputEvent) {
         let Some(own) = self.hush.taken.as_ref().map(|t| t.control.clone()) else { return };
         let modules = self.deck.snapshot().modules;
-        let firsts: Vec<(&str, u16)> = modules.iter().map(|m| (m.kind, m.first)).collect();
-        let reachable = firsts.iter().any(|(k, _)| *k == "dial") || super::gestures::attached(&firsts, &own);
+        let firsts: Vec<(u16, &str, u16)> = modules.iter().map(|m| (m.hub, m.kind, m.first)).collect();
+        let reachable = firsts.iter().any(|(_, k, _)| *k == "dial") || super::gestures::attached_on(&firsts, &own);
         if ends(control, event, &own, reachable) {
             if let Some(hand) = &self.hush.hand {
                 let _ = hand.tx.send(Cmd::Back);

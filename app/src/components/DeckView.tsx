@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type R
 import "../deck.css";
 import { controlKey, type ControlRef, type LiveState, type ModuleInfo, type ModuleKind } from "../deck";
 import { FADER_COLORS, KNOB_COLORS } from "../identify";
-import { api, controlId, WEBKIT_WINDOW, useDialFrame, useKeysFrame, useLeds, useLiveLooks, usePreview, useSaverShown, type Binding, type LedsShown, type LedView, type Look, type Profile } from "../engine";
+import { api, controlId, edgeOn, WEBKIT_WINDOW, useDialFrame, useKeysFrame, useLeds, useLiveLooks, usePreview, useSaverShown, type Binding, type LedsShown, type LedView, type Look, type Profile } from "../engine";
 import { localizeError, t, useLanguage, type Key } from "../i18n";
 import { clampToGrid, detachedKinds, detachedModule, FOOTPRINT, GRID_COLS, GRID_ROWS, keysOfKind, MODULE_KINDS, ownedKey, placeModules, placementKey, rotatedSize, type Placed, type Placement, type Rotation } from "../layout";
 
@@ -145,20 +145,21 @@ function litFrom(led: LedView, rainbow: string): Lit | null {
  * LEDs of knobs or faders: what the deck shows now (`shown`, from the engine), else the profile's
  * own colors, else the module's rainbow. null = dark.
  */
-export function ledColors(profile: Profile | null | undefined, kind: "knobs" | "faders", arranging: boolean, shown?: LedView[] | null, first = 0): (Lit | null)[] {
+export function ledColors(profile: Profile | null | undefined, kind: "knobs" | "faders", arranging: boolean, shown?: LedView[] | null, first = 0, hub = 1): (Lit | null)[] {
   const base = kind === "knobs" ? KNOB_COLORS : FADER_COLORS;
   // the module's rainbow: all its LEDs show the same color and turn through the hues together
   const rainbow = base.map(() => ({ color: RAINBOW[0], effect: "rainbow" }));
   if (arranging) return base.map((color) => ({ color, effect: "static" }));
   if (shown === null) return rainbow;
   if (shown) return base.map((_, i) => (shown[i] ? litFrom(shown[i], RAINBOW[0]) : null));
-  const own = base.map((_, i) => profile?.controls[controlId(kind, first + i)]?.look.led ?? null);
+  const own = base.map((_, i) => profile?.controls[controlId(kind, first + i, null, "tap", hub)]?.look.led ?? null);
   return own.some(Boolean) ? own.map((color) => (color ? { color, effect: "static" } : null)) : rainbow;
 }
 
 /** The base edge: what the deck shows now, else the profile's color; undefined = rainbow. */
-function edgeLight(profile: Profile | null | undefined, shown: LedView[] | null | undefined): Lit | null | undefined {
-  if (shown === undefined) return profile?.edge ? { color: profile.edge, effect: "static" } : undefined;
+function edgeLight(profile: Profile | null | undefined, shown: LedView[] | null | undefined, hub: number): Lit | null | undefined {
+  const own = profile ? edgeOn(profile, hub).edge : undefined;
+  if (shown === undefined) return own ? { color: own, effect: "static" } : undefined;
   const led = shown?.[0];
   if (!led) return undefined;
   const lit = litFrom(led, RAINBOW[0]);
@@ -193,8 +194,8 @@ function Screen({ svg, prefix, x, y, w, h }: { svg: string; prefix: string; x: n
 function Ctl(props: { ctx: Ctx; index: number; kind: ModuleKind; label: string; ring: (cls: string) => ReactNode; children: ReactNode; over?: ReactNode; badge?: [number, number] }) {
   // `over`: drawn above the rings of hover and selection (a knob's caption was cut by them)
   const { ctx, index, kind, label, ring, children, over, badge } = props;
-  const issue = ctx.issues?.[controlId(kind, index, kind === "keys" ? (ctx.page ?? null) : null)];
-  const c: ControlRef = { module: ctx.m.id, kind, index };
+  const issue = ctx.issues?.[controlId(kind, index, kind === "keys" ? (ctx.page ?? null) : null, "tap", ctx.m.hub)];
+  const c: ControlRef = { module: ctx.m.id, kind, index, hub: ctx.m.hub };
   const k = controlKey(c.module, index);
   const selected = ctx.selected?.module === c.module && ctx.selected.index === index;
   const droppable = !!ctx.onDropAction && !ctx.arranging;
@@ -428,7 +429,7 @@ function Keys({ ctx }: { ctx: Ctx }) {
   // a second keys module shows Key 16-30 (owner, 2026-11-02)
   const first = m.first ?? 0;
   const lookAt = (i: number) => {
-    const cid = controlId("keys", first + i, page ?? null);
+    const cid = controlId("keys", first + i, page ?? null, "tap", m.hub);
     return ctx.liveLooks[cid] ?? profile?.controls[cid]?.look;
   };
   return (
@@ -520,7 +521,7 @@ function Knobs({ ctx }: { ctx: Ctx }) {
   const { m, live, profile, arranging, leds } = ctx;
   // a second knobs module: its own controls, numbered on from the first's (knobs.3 ..)
   const first = m.first ?? 0;
-  const colors = ledColors(profile, "knobs", !!arranging, leds?.[m.id], first);
+  const colors = ledColors(profile, "knobs", !!arranging, leds?.[m.id], first, m.hub);
   return (
     <>
       <Body ctx={ctx} kind="knobs" w={200} h={200} />
@@ -528,9 +529,9 @@ function Knobs({ ctx }: { ctx: Ctx }) {
         const [x, y] = KNOB_AT[i];
         const n = first + i;
         const k = controlKey(m.id, n);
-        const look = profile?.controls[controlId("knobs", n)]?.look;
+        const look = profile?.controls[controlId("knobs", n, null, "tap", m.hub)]?.look;
         return (
-          <Ctl key={i} ctx={ctx} index={n} kind="knobs" label={nameOf("knobs", n, look)} badge={[x + 26, y - 26]} ring={(cls) => <circle className={cls} cx={x} cy={y} r="33.5" />} over={<CtlLabel ctx={ctx} x={x} y={y} down={38} text={caption(profile?.controls[controlId("knobs", n)])} color={colors[i]?.effect === "hub" ? null : colors[i]?.color} />}>
+          <Ctl key={i} ctx={ctx} index={n} kind="knobs" label={nameOf("knobs", n, look)} badge={[x + 26, y - 26]} ring={(cls) => <circle className={cls} cx={x} cy={y} r="33.5" />} over={<CtlLabel ctx={ctx} x={x} y={y} down={38} text={caption(profile?.controls[controlId("knobs", n, null, "tap", m.hub)])} color={colors[i]?.effect === "hub" ? null : colors[i]?.color} />}>
             <Knob ctx={ctx} x={x} y={y} led={colors[i]} angle={(live.counters[k] ?? 0) * 12} pressed={!!live.pressedKeys[k]} number={arranging ? n + 1 : undefined} />
           </Ctl>
         );
@@ -546,7 +547,7 @@ function Dial({ ctx }: { ctx: Ctx }) {
   const { m, live, profile, arranging, id } = ctx;
   // a second dial is its own control, `dial.1` (owner, 2026-11-02)
   const index = m.first ?? 0;
-  const cid = controlId("dial", index);
+  const cid = controlId("dial", index, null, "tap", m.hub);
   const look = ctx.liveLooks[cid] ?? profile?.controls[cid]?.look;
   const preview = usePreview("dial", look && (look.label || look.icon) ? look : profile ? { label: profile.name } : undefined);
   // what the hardware shows right now (the clock's time, a live value, a cover), when this profile
@@ -612,14 +613,14 @@ function Rollers({ ctx }: { ctx: Ctx }) {
           .map((y) => `M${x0 + 1} ${y}H${x1 - 1}`)
           .join("");
         const pulse = live.pulses[k] ?? 0;
-        const look = profile?.controls[controlId("rollers", n)]?.look;
+        const look = profile?.controls[controlId("rollers", n, null, "tap", m.hub)]?.look;
         return (
           <Ctl key={i} ctx={ctx} index={n} kind="rollers" label={nameOf("rollers", n, look)} badge={[x1 - 2, 28]} ring={(cls) => <rect className={cls} x={x0 - 5} y="26" width={x1 - x0 + 10} height="48" rx="10" />}>
             <rect x={x0} y="29" width={x1 - x0} height="42" rx="3" fill="transparent" />
             {/* the ribs that move with a turn, faint over the still ones */}
             {(live.counters[k] ?? 0) !== 0 && <path d={ribs} stroke="#fff" strokeOpacity=".1" strokeWidth=".9" />}
             {pulse > 0 && <rect key={pulse} className="dk-flash" x={x0} y="31" width={x1 - x0} height="38" rx="3" />}
-            <CtlLabel ctx={ctx} x={(x0 + x1) / 2} y={50} down={0} text={caption(profile?.controls[controlId("rollers", n)])} />
+            <CtlLabel ctx={ctx} x={(x0 + x1) / 2} y={50} down={0} text={caption(profile?.controls[controlId("rollers", n, null, "tap", m.hub)])} />
           </Ctl>
         );
       })}
@@ -632,7 +633,7 @@ function Faders({ ctx }: { ctx: Ctx }) {
   const { m, live, profile, arranging, id, leds } = ctx;
   // a second faders module: faders.5 .. faders.9
   const first = m.first ?? 0;
-  const colors = ledColors(profile, "faders", !!arranging, leds?.[m.id], first);
+  const colors = ledColors(profile, "faders", !!arranging, leds?.[m.id], first, m.hub);
   const [top, bottom] = [42, 162];
   return (
     <>
@@ -643,7 +644,7 @@ function Faders({ ctx }: { ctx: Ctx }) {
         const value = live.faders[controlKey(m.id, n)];
         const v = value ?? 50;
         const ty = bottom - ((bottom - top) * v) / 100;
-        const look = profile?.controls[controlId("faders", n)]?.look;
+        const look = profile?.controls[controlId("faders", n, null, "tap", m.hub)]?.look;
         const color = colors[i]?.color;
         // the engine's colors already follow the value; the profile's alone do not
         const level = look?.ledLevel && value !== undefined && !leds?.[m.id] ? 0.25 + (0.75 * value) / 100 : 1;
@@ -665,7 +666,7 @@ function Faders({ ctx }: { ctx: Ctx }) {
             <rect x={cx - 24} y={ty - 13} width="48" height="31" rx="12" fill="#000" opacity=".18" />
             <rect x={cx - 21.5} y={ty - 11} width="43" height="26.5" rx="9.5" fill="#000" opacity=".3" />
             <Body ctx={ctx} kind="fadercap" x={cx - 25} y={ty - 18.5} w={50} h={36} />
-            <CtlLabel ctx={ctx} x={cx} y={bottom + 14} down={0} text={caption(profile?.controls[controlId("faders", n)])} color={color} outward />
+            <CtlLabel ctx={ctx} x={cx} y={bottom + 14} down={0} text={caption(profile?.controls[controlId("faders", n, null, "tap", m.hub)])} color={color} outward />
           </Ctl>
         );
       })}
@@ -742,6 +743,8 @@ interface DeckViewProps extends Props {
   /** Stores a placement; null forgets the entry. */
   onPlace: (key: string, placement: Placement | null) => void;
   arranging: boolean;
+  /** Another hub than hub 1 is shown: no shelf of owned modules (they are hub 1's). */
+  noShelf?: boolean;
   /** The Edge chip under the deck, and the base's rim in the drawing, open the lights' settings
    * (owner's pick 5a; 2026-10-16 he tried to click the rim itself). */
   onEdge?: () => void;
@@ -829,7 +832,8 @@ export function DeckView(props: DeckViewProps) {
   // the first seconds after a start the hub is still taking the deck: "Connecting", then "No MasterHUB"
   const connecting = useConnecting(live.deck.lookingMs);
 
-  const shelf = arranging ? null : <Shelf {...props} id={id} dropOn={dropOn} setDropOn={setDropOn} issues={issues} />;
+  // modules owned but not attached are hub 1's (their controls have no hub in front)
+  const shelf = arranging || props.noShelf ? null : <Shelf {...props} id={id} dropOn={dropOn} setDropOn={setDropOn} issues={issues} />;
   if (!hasBase && placed.length === 0) {
     return (
       <div className="dk">
@@ -861,8 +865,9 @@ export function DeckView(props: DeckViewProps) {
   const sides = [over.t, over.r, over.b, over.l];
   const [ot, or, ob, ol] = [0, 1, 2, 3].map((i) => sides[(i - turns + 4) % 4]);
   const vb = [CX - bw / 2 - PAD - ol, CY - bh / 2 - PAD - ot, bw + 2 * PAD + ol + or, bh + 2 * PAD + ot + ob];
-  const baseId = live.deck.modules.find((m) => m.kind === "base")?.id;
-  const edgeLit = edgeLight(profile, baseId && leds ? leds[baseId] : undefined);
+  const base = live.deck.modules.find((m) => m.kind === "base");
+  const baseId = base?.id;
+  const edgeLit = edgeLight(profile, baseId && leds ? leds[baseId] : undefined, base?.hub ?? 1);
   // dark when the edge is off, the rainbow when undefined
   const edge = edgeLit === null ? "#1c1c21" : edgeLit?.color;
 
@@ -887,7 +892,7 @@ export function DeckView(props: DeckViewProps) {
 
   return (
     <div
-      className={`dk${arranging ? " is-arranging" : ""}${live.deck.paused ? " is-paused" : ""}${!arranging && detachedKinds(live.deck.modules, saved).length ? " has-shelf" : ""}`}
+      className={`dk${arranging ? " is-arranging" : ""}${live.deck.paused ? " is-paused" : ""}${!arranging && !props.noShelf && detachedKinds(live.deck.modules, saved).length ? " has-shelf" : ""}`}
       onClick={(e) => {
         // the click a key drag ends with lands on the drawing around the keys: the moved key stays selected
         if (!arranging && Date.now() - keyDragEnded > 300 && !(e.target as Element).closest(".dk-ctl, .dk-rim, button, a, input")) props.onDeselect?.();

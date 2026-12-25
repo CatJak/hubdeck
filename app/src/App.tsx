@@ -1,7 +1,7 @@
 import { iconPacks } from "./iconpacks";
 import { KeyStudio } from "./components/KeyStudio";
 import { ConfirmHost } from "./components/ConfirmHost";
-import { startTransition, useCallback, useEffect, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "@fontsource/ibm-plex-sans/400.css";
 import "@fontsource/ibm-plex-sans/500.css";
 import "@fontsource/ibm-plex-sans/600.css";
@@ -10,8 +10,9 @@ import "@fontsource/outfit/500.css";
 import "@fontsource/outfit/600.css";
 import "./styles.css";
 import "./theme";
-import { useDeck, type ControlRef } from "./deck";
-import { api, saverEnd, triedPresets, useEngine, useSaverShown } from "./engine";
+import { hubName, hubsOf, hubView, useDeck, type ControlRef, type ModuleInfo } from "./deck";
+import { api, moveOldHubIds, oldHubMoves, PICKED_EVENT, saverEnd, splitHub, triedPresets, useEngine, useSaverShown, type ProfileSummary } from "./engine";
+import { askInWindow, told } from "./confirm";
 import { DeckView } from "./components/DeckView";
 import { askForChange, ChangeBar, useTip } from "./components/Change";
 import { Inspector } from "./components/Inspector";
@@ -23,7 +24,7 @@ import { reveal } from "./reveal";
 import type { ServiceId } from "./services";
 import { Letter } from "./components/Letter";
 import { WhatsNew } from "./components/WhatsNew";
-import { ArrangePanel, Banner, ControlMenu, BaseTurnPicker, ShareArrangement, ForAppPanel, GalleryPanel, PageBar, PluginFileSheet, ProfilePanel, ServiceSheet, SettingsPanel, Sheet } from "./components/Panels";
+import { ArrangePanel, Banner, ControlMenu, BaseTurnPicker, ShareArrangement, ForAppPanel, GalleryPanel, HubBar, PageBar, PluginFileSheet, ProfilePanel, ServiceSheet, SettingsPanel, Sheet } from "./components/Panels";
 import { listen } from "@tauri-apps/api/event";
 import { Builder } from "./components/Builder";
 import { Tour } from "./components/Tour";
@@ -54,8 +55,28 @@ export default function App() {
   useEffect(() => {
     if ("__TAURI_INTERNALS__" in window) api.languageSet(lang).catch(() => {});
   }, [lang]);
-  const live = useDeck();
-  const view = useEngine();
+  // every hub's modules; the window shows, edits and arranges one hub at a time (multi-hub)
+  const all = useDeck();
+  const hubs = hubsOf(all.deck.modules);
+  const [hubPicked, setHub] = useState(1);
+  const hub = hubs.includes(hubPicked) ? hubPicked : hubs[0];
+  const live = useMemo(() => hubView(all, hub), [all, hub]);
+  // hub 1: the tour, the builder and the living deck are its (their controls have no hub in front)
+  const main = useMemo(() => hubView(all, 1), [all]);
+  // the profile and page the hub in view shows (a profile bound to some hubs shows on those only)
+  const engine = useEngine(hub);
+  const view = useMemo(() => ({ ...engine, hubs, hubLabel: (h: number) => hubName(all.deck, h) ?? String(h) }), [engine.state, engine.profile, engine.catalog, engine.icons, engine.error, engine.hub, hubs.join(), all.deck.hubs]);
+  // a profile bound to other hubs was picked in the window: show the first hub it is on
+  useEffect(() => {
+    const picked = (e: Event) => {
+      const bound = view.state?.profiles.find((p) => p.id === (e as CustomEvent<string>).detail)?.hubs ?? [];
+      const on = bound.filter((h) => hubs.includes(h));
+      if (on.length && !on.includes(hub)) (setHub(on[0]), setSelected(null));
+    };
+    window.addEventListener(PICKED_EVENT, picked);
+    return () => window.removeEventListener(PICKED_EVENT, picked);
+  }, [view.state?.profiles, hubs.join(), hub]);
+  useOldHubIds(all.deck.modules, view.state?.profiles, view.hubLabel);
   const saverOn = !!useSaverShown();
   // using the window is using HubDeck: it ends a screensaver and keeps the next one from starting
   // (owner, 2026-10-30: the deck's screensaver ran on while he worked in the window, and Deck look
@@ -149,7 +170,7 @@ export default function App() {
     if (m) setSelected({ module: m.id, kind: m.kind, index: Number(index ?? 0) } as ControlRef);
   }, [live.deck.modules, selected]);
   // module kinds the user has (attached and owned), so presets come adapted to them
-  const kinds = [...new Set([...live.deck.modules.filter((m) => m.kind !== "base").map((m) => m.kind), ...detachedKinds(live.deck.modules, saved)])];
+  const kinds = [...new Set([...all.deck.modules.filter((m) => m.kind !== "base").map((m) => m.kind), ...detachedKinds(all.deck.modules, saved)])];
 
   // "Build my deck step by step" (layout A): a page of its own
   const [builderOpen, setBuilderOpen] = useState(DEMO_PANEL === "builder");
@@ -228,9 +249,12 @@ export default function App() {
   // leaving arrange mode confirms every module as it is shown, touched or not
   const toggleArrange = () => {
     if (arranging) {
-      for (const p of placeModules(live.deck.modules, saved)) {
-        const key = placementKey(p.module);
-        if (key && p.source !== "user") save(key, { col: p.col, row: p.row, rotation: p.rotation });
+      // every hub's, not only the one shown: another may have been arranged before a switch
+      for (const h of hubs) {
+        for (const p of placeModules(hubView(all, h).deck.modules, saved)) {
+          const key = placementKey(p.module);
+          if (key && p.source !== "user") save(key, { col: p.col, row: p.row, rotation: p.rotation });
+        }
       }
     }
     setArranging(!arranging);
@@ -242,7 +266,7 @@ export default function App() {
   useEffect(() => {
     if (!arranging) {
       // LEDs back to the default effect; keys and dial are redrawn by the engine
-      live.deck.modules.filter((m) => m.kind === "knobs" || m.kind === "faders").forEach((m) => clearIdentify(m).catch(() => {}));
+      all.deck.modules.filter((m) => m.kind === "knobs" || m.kind === "faders").forEach((m) => clearIdentify(m).catch(() => {}));
       if ("__TAURI_INTERNALS__" in window) api.redraw().catch(() => {});
       return;
     }
@@ -257,6 +281,8 @@ export default function App() {
       // after the deck's drawing: the control's panel is heavy and the first move of a fader
       // waited for it (2026-10-15)
       startTransition(() => {
+        // a control of another hub: the window shows that hub
+        setHub(touched.hub ?? 1);
         setSelected(touched);
         setProfileOpen(false);
       });
@@ -291,7 +317,7 @@ export default function App() {
     if (x.to === "settings") return setSettingsSection(x.section), go("settings"), void (x.show && reveal(x.show));
     if (x.to === "services") return setServicesTab(x.tab), go("services"), void (x.show && reveal(x.show).then((ok) => ok && document.querySelector<HTMLDetailsElement>(`details${x.show}`)?.setAttribute("open", "")));
     if (x.to === "profile") return void api.activate(x.id), go("deck");
-    if (x.to === "control") return go("deck"), setSelected(x.control), showInspector();
+    if (x.to === "control") return go("deck"), setHub(x.control.hub ?? 1), setSelected(x.control), showInspector();
     if (x.to === "action") return go("deck"), setSelected(null), showInspector(), setFocusActions({ group: x.group, at: Date.now() }), void reveal(`[data-action-row="${CSS.escape(x.action)}"]`);
     if (x.what === "newProfile") return setProfileMenu("new");
     if (x.what === "profileSettings") return setProfileOpen(true);
@@ -308,7 +334,7 @@ export default function App() {
     <div className={`app${plain ? "" : " has-rail"}`}>
       {!plain && <Rail place={place} onGo={(to) => (setStudio(null), go(to))} />}
       <Bar
-        live={live}
+        live={all}
         view={view}
         plain={plain}
         kinds={kinds}
@@ -321,7 +347,7 @@ export default function App() {
         onAssistant={() => go("assistant")}
       />
       <Banner
-        live={live}
+        live={all}
         view={view}
         hold={tourShown}
         onOpenProfiles={showProfiles}
@@ -330,7 +356,7 @@ export default function App() {
       {tourShown ? (
         <main className="workspace">
           <Tour
-            live={live}
+            live={main}
             view={view}
             saved={saved}
             onPlace={save}
@@ -342,7 +368,7 @@ export default function App() {
         </main>
       ) : builderOpen ? (
         <main className="workspace">
-          <Builder live={live} view={view} saved={saved} onPlace={save} onClose={() => setBuilderOpen(false)} />
+          <Builder live={main} view={view} saved={saved} onPlace={save} onClose={() => setBuilderOpen(false)} />
         </main>
       ) : studio ? (
         <main className="workspace">
@@ -352,9 +378,9 @@ export default function App() {
         <main className="workspace">
           <DeckLook
             view={view}
-            keysModule={[...live.deck.modules].filter((m) => m.kind === "keys").sort((a, b) => (a.first ?? 0) - (b.first ?? 0))[0]?.id}
-            keysCount={Math.max(15, ...live.deck.modules.filter((m) => m.kind === "keys").map((m) => (m.first ?? 0) + 15))}
-            keysTurn={(placeModules(live.deck.modules, saved).find((p) => p.module.kind === "keys")?.rotation ?? 0) + live.deck.turn}
+            keysModule={[...main.deck.modules].filter((m) => m.kind === "keys").sort((a, b) => (a.first ?? 0) - (b.first ?? 0))[0]?.id}
+            keysCount={Math.max(15, ...main.deck.modules.filter((m) => m.kind === "keys").map((m) => (m.first ?? 0) + 15))}
+            keysTurn={(placeModules(main.deck.modules, saved).find((p) => p.module.kind === "keys")?.rotation ?? 0) + main.deck.turn}
             onClose={() => setElements(false)}
           />
         </main>
@@ -367,14 +393,18 @@ export default function App() {
           onElements={import.meta.env.DEV ? () => setElements(true) : undefined}
           deck={
             // a press on a key here is a press for the scene: its answer shows on the deck and in the drawing
-            <DeckView live={live} selected={null} onSelect={(c) => c.kind === "keys" && api.effectsPress(c.index % 15).catch(() => {})} onEdge={() => (setLookPart("lights"), void reveal("#look-edge"))} saved={saved} onPlace={save} arranging={false} profile={view.profile} page={view.state?.page ?? null} />
+            // (the scene is hub 1's); another hub has its own edge
+            <>
+              {hubs.length > 1 && <HubBar deck={all.deck} hubs={hubs} hub={hub} onHub={(h) => (setHub(h), setSelected(null))} />}
+              <DeckView live={live} noShelf={hub > 1} selected={null} onSelect={(c) => c.kind === "keys" && hub === 1 && api.effectsPress(c.index % 15).catch(() => {})} onEdge={() => (setLookPart("lights"), void reveal("#look-edge"))} saved={saved} onPlace={save} arranging={false} profile={view.profile} page={view.state?.page ?? null} />
+            </>
           }
         />
       ) : place === "services" && !calibrating && !arranging ? (
         <ServicesPlace tab={servicesTab} onTab={setServicesTab} view={view} onUse={(id) => (go("deck"), setSelected(null), setFocusActions({ plugin: id, at: Date.now() }))} />
       ) : place === "settings" && !calibrating && !arranging ? (
         <main className="workspace">
-          <SettingsPanel live={live} view={view} section={settingsSection} onSection={setSettingsSection} onCalibrate={() => setCalibrating(true)} onTour={openTour} onBuild={() => setBuilderOpen(true)} />
+          <SettingsPanel live={all} view={view} section={settingsSection} onSection={setSettingsSection} onCalibrate={() => setCalibrating(true)} onTour={openTour} onBuild={() => setBuilderOpen(true)} />
         </main>
       ) : (
       <main className={`workspace${arranging ? " is-arranging" : ""}`}>
@@ -385,6 +415,8 @@ export default function App() {
         )}
         <section className="center">
           <div className="stage-bar">
+            {/* more than one hub: the one shown, edited and arranged */}
+            {hubs.length > 1 && <HubBar deck={all.deck} hubs={hubs} hub={hub} onHub={(h) => (setHub(h), setSelected(null))} />}
             {!arranging && live.deck.modules.some((m) => m.kind === "keys") && <PageBar view={view} />}
             <span className="spacer" />
             {/* a draft the assistant or the user put on the deck for a try: say so, and the way back */}
@@ -447,6 +479,7 @@ export default function App() {
             saved={saved}
             onPlace={save}
             arranging={arranging}
+            noShelf={hub > 1}
             onEdge={() => (setLookPart("lights"), go("look"), void reveal("#look-edge"))}
             onDeselect={() => setSelected(null)}
             profile={view.profile}
@@ -479,7 +512,7 @@ export default function App() {
               onClose={() => setCtlMenu(null)}
             />
           )}
-          {arranging && <BaseTurnPicker live={live} />}
+          {arranging && <BaseTurnPicker live={live} hub={hub} />}
           {arranging && <ShareArrangement live={live} saved={saved} />}
           </div>
           {toast && (
@@ -517,7 +550,7 @@ export default function App() {
           {forAppOpen ? (
             <ForAppPanel view={view} kinds={kinds} onClose={() => setForAppOpen(false)} onMade={(id) => (setForAppOpen(false), setFresh(id), setSelected(null), go("deck"))} />
           ) : galleryOpen ? (
-            <GalleryPanel live={live} saved={saved} onClose={() => setGalleryOpen(false)} />
+            <GalleryPanel live={all} saved={saved} onClose={() => setGalleryOpen(false)} />
           ) : (
             <ProfilePanel view={view} onClose={() => setProfileOpen(false)} />
           )}
@@ -536,4 +569,56 @@ export default function App() {
       )}
     </div>
   );
+}
+
+/** Profiles already asked about moving hub B's controls from before multi-hub (`useOldHubIds`). */
+const OLD_IDS_ASKED = "hubdeck.oldHubIdsAsked";
+
+/** Before multi-hub, hub B's controls were hub 1's next numbers (`keys.15` ..); now they are its own
+ * (`h2/keys.0` ..), and profiles still hold them under the old ids, shown nowhere (issue #7). Each
+ * profile that does is asked about once: yes makes a backup (once), then moves them (`oldHubMoves`:
+ * never over a control the new id has, never while hub 1 really has a second module of the kind). */
+function useOldHubIds(modules: ModuleInfo[], profiles: ProfileSummary[] | undefined, label: (hub: number) => string) {
+  const busy = useRef(false);
+  const latest = useRef(modules);
+  latest.current = modules;
+  const olds = modules
+    .filter((m) => m.wasFirst != null)
+    .map((m) => `${m.id}@${m.wasFirst}`)
+    .join();
+  const ids = (profiles ?? []).filter((p) => !p.draft).map((p) => p.id);
+  useEffect(() => {
+    if (!olds || !ids.length || busy.current) return;
+    busy.current = true;
+    (async () => {
+      const asked = (): string[] => JSON.parse(localStorage.getItem(OLD_IDS_ASKED) ?? "[]");
+      const done = (id: string) => localStorage.setItem(OLD_IDS_ASKED, JSON.stringify([...asked().filter((a) => a !== id), id].slice(-200)));
+      let backedUp = false;
+      for (const id of ids) {
+        if (asked().includes(id)) continue;
+        const p = await api.profile(id).catch(() => null);
+        const moves = p ? oldHubMoves(p, latest.current) : {};
+        const pairs = Object.entries(moves);
+        if (!p || !pairs.length) continue;
+        const hubs = [...new Set(pairs.map(([, to]) => splitHub(to)[0]))].map(label).join(", ");
+        const yes = await askInWindow({
+          title: t("hubs.oldIds", { name: p.name, hubs }),
+          body: t("hubs.oldIdsBody", { count: pairs.length }),
+          details: pairs.slice(0, 6).map(([from, to]) => `${from} → ${to}`).concat(pairs.length > 6 ? ["…"] : []),
+          ok: t("hubs.oldIdsOk"),
+          cancel: t("hubs.oldIdsNo"),
+        });
+        if (yes) {
+          if (!backedUp) await api.backupNow("before hub move");
+          backedUp = true;
+          // read again: it may have changed while the question was open
+          const now = await api.profile(id);
+          await api.saveProfile(moveOldHubIds(now, oldHubMoves(now, latest.current)));
+        }
+        done(id);
+      }
+    })()
+      .catch((e) => told(t("hubs.oldIdsFailed"), String(e)))
+      .finally(() => (busy.current = false));
+  }, [olds, ids.join()]);
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, baseKind, canRun, controlId, DIAL_SCENES, DISCORD, editProfile, fxName, inSeasonFirst, layersOf, outOfSeason, presetLights, PRESETS_HIDDEN, presetThumb, SAVER_FROM_LOOK, SEASON_ICON, seasonDates, seasonOf, SKINS, THEMES, type DeckEffects, type EngineView, type FxKind, type FxLayer, type Look, type MyLook, type Profile, type Skin } from "../engine";
+import { api, baseKind, canRun, controlId, DIAL_SCENES, DISCORD, editProfile, fxName, inSeasonFirst, layersOf, outOfSeason, presetLights, PRESETS_HIDDEN, presetThumb, SAVER_FROM_LOOK, SEASON_ICON, seasonDates, seasonOf, SKINS, splitHub, THEMES, type DeckEffects, type EngineView, type FxKind, type FxLayer, type Look, type MyLook, type Profile, type Skin } from "../engine";
 import { getLanguage, t, useLanguage, type Key } from "../i18n";
 import { LIGHTS, loadTrials, themeName, themeOf, type Trial } from "../looks";
 import { Icon } from "./Icon";
@@ -86,7 +86,7 @@ export function LookScenes({ view, onUndo, onElements }: { view: EngineView; onU
 
   // the key style of the page shown, worn by the keys themselves
   const count = Math.max(15, ...Object.keys(profile.controls).map((id) => Number(/(?:^|\/)keys\.(\d+)/.exec(id)?.[1] ?? 0) + 1));
-  const ids = Array.from({ length: count }, (_, i) => controlId("keys", i, page)).filter((id) => profile.controls[id]);
+  const ids = Array.from({ length: count }, (_, i) => controlId("keys", i, page, "tap", view.hub)).filter((id) => profile.controls[id]);
   const looks = ids.map((id) => profile.controls[id].look ?? {});
   const skin = looks.length && looks.every((l) => l.skin === looks[0].skin) ? (looks[0].skin ?? null) : null;
   const dress = (to: string[], next: (look: Look) => Look) =>
@@ -97,7 +97,7 @@ export function LookScenes({ view, onUndo, onElements }: { view: EngineView; onU
   const shine = (kind: FxKind | null) => effects((f) => ({ ...f, layers: sorted([...layersOf(f).filter((l) => !LIGHTS.includes(l.kind)), ...(kind ? [{ kind }] : [])]) }));
 
   // knobs and faders with a colour of their own keep it over the scene (owner's "2 a", 2026-10-30)
-  const ownLeds = Object.entries(profile.controls).filter(([id, b]) => /^(knobs|faders)\.\d+$/.test(id) && b.look?.led);
+  const ownLeds = Object.entries(profile.controls).filter(([id, b]) => /^(knobs|faders)\.\d+$/.test(splitHub(id)[1]) && b.look?.led);
   const colours = presetLights(theme);
   const offered = [...THEMES.filter((th) => (!PRESETS_HIDDEN.has(th.id) && canRun(th, leftOut)) || theme === th.id), ...trials];
   const seasonal = offered.filter((th) => outOfSeason(th.id));

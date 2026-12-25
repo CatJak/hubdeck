@@ -170,9 +170,24 @@ pub fn attached(modules: &[(&str, u16)], control: &str) -> bool {
     modules.iter().any(|(k, first)| *k == kind && (*first..*first + count).contains(&number))
 }
 
+/// [`attached`] with several hubs: each hub's modules (hub, kind, first number) for its own controls
+/// (`h2/keys.3` is hub 2's keys.3).
+pub fn attached_on(modules: &[(u16, &str, u16)], control: &str) -> bool {
+    let (hub, control) = crate::deck::split_hub(control);
+    let on_hub: Vec<(&str, u16)> = modules.iter().filter(|m| m.0.max(1) == hub).map(|m| (m.1, m.2)).collect();
+    attached(&on_hub, control)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_control_is_attached_on_its_own_hub() {
+        let modules = [(1, "keys", 0), (2, "knobs", 0)];
+        assert!(attached_on(&modules, "keys.3") && attached_on(&modules, "h2/knobs.2"));
+        assert!(!attached_on(&modules, "h2/keys.3") && !attached_on(&modules, "knobs.0"));
+    }
 
     #[test]
     fn a_release_goes_to_what_was_pressed() {

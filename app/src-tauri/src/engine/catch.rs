@@ -64,12 +64,13 @@ pub enum Change {
     Free(String),
 }
 
-/// The controls that may catch, in their order: the knobs without a job when `free` is on, and those set to it.
-pub fn takers(profile: Option<&Profile>, knobs: usize, free: bool) -> Vec<String> {
+/// The controls that may catch, in their order: those of the deck's `knobs` without a job when `free` is on, and those set to it.
+pub fn takers(profile: Option<&Profile>, knobs: &[String], free: bool) -> Vec<String> {
     let Some(p) = profile else { return Vec::new() };
     let set = |b: &Binding| b.action == "core.volume" && super::actions::param_str(&b.params, "target") == TARGET;
-    let mut out: Vec<String> = (0..knobs).map(|i| format!("knobs.{i}")).filter(|c| p.controls.get(c).map_or(free, set)).collect();
-    let mut others: Vec<String> = p.controls.iter().filter(|(c, b)| set(b) && !c.starts_with("knobs.") && !c.contains(['/', ':'])).map(|(c, _)| c.clone()).collect();
+    let mut out: Vec<String> = knobs.iter().filter(|c| p.controls.get(*c).map_or(free, set)).cloned().collect();
+    let other = |c: &str| !c.starts_with("knobs.") && !c.contains(['/', ':']);
+    let mut others: Vec<String> = p.controls.iter().filter(|(c, b)| set(b) && other(crate::deck::split_hub(c).1)).map(|(c, _)| c.clone()).collect();
     others.sort();
     out.extend(others);
     out
@@ -180,10 +181,13 @@ pub fn watch(tx: Sender<Msg>) {
 
 impl Worker {
     fn catch_takers(&self) -> (Vec<String>, Vec<String>) {
-        let knobs = self.deck.snapshot().modules.iter().filter(|m| m.kind == "knobs").map(|m| usize::from(m.first) + 3).max().unwrap_or(0);
-        let s = self.lock();
-        let p = s.active_profile();
-        (takers(p, knobs, s.store.settings.motion.catch), taken(p))
+        // hub 1's knobs first
+        let mut firsts: Vec<(u16, u16)> = self.deck.snapshot().modules.iter().filter(|m| m.kind == "knobs").map(|m| (m.hub, m.first)).collect();
+        firsts.sort_unstable();
+        let knobs: Vec<String> = firsts.into_iter().flat_map(|(hub, first)| (first..first + 3).map(move |i| crate::deck::control_id(hub, "knobs", i))).collect();
+        let mut s = self.lock();
+        let p = s.shown_parts().0;
+        (takers(p.as_deref(), &knobs, s.store.settings.motion.catch), taken(p.as_deref()))
     }
 
     /// Once a second: whether there is anything to listen for, and what a profile left behind.
@@ -235,7 +239,7 @@ impl Worker {
     pub(super) fn caught(&self, control: &str) -> Option<Binding> {
         let c = self.catch.of(control)?;
         let app = sheet::app_of(&wins::Win { exe: c.path.rsplit(['\\', '/']).next().unwrap_or("").into(), path: c.path.clone(), ..Default::default() });
-        let own = self.lock().active_profile().and_then(|p| p.controls.get(control).cloned());
+        let own = self.lock().binding(control).cloned();
         Some(binding(c, &app.name, &app.colour, own.as_ref()))
     }
 }
@@ -329,12 +333,14 @@ mod tests {
         p.controls.insert("knobs.2".into(), volume(json!({"target": "playing"})));
         p.controls.insert("dial".into(), volume(json!({"target": "playing"})));
         p.controls.insert("dial:hold".into(), volume(json!({"target": "playing"})));
-        assert_eq!(takers(Some(&p), 3, true), ["knobs.1", "knobs.2", "dial"]);
-        assert_eq!(takers(Some(&p), 3, false), ["knobs.2", "dial"], "switched off, only what he set to it");
-        assert_eq!(takers(Some(&p), 0, true), ["dial"], "no knobs on the deck");
+        let knobs: Vec<String> = (0..3).map(|i| format!("knobs.{i}")).collect();
+        assert_eq!(takers(Some(&p), &knobs, true), ["knobs.1", "knobs.2", "dial"]);
+        assert_eq!(takers(Some(&p), &knobs, false), ["knobs.2", "dial"], "switched off, only what he set to it");
+        assert_eq!(takers(Some(&p), &[], true), ["dial"], "no knobs on the deck");
+        assert_eq!(takers(Some(&p), &["knobs.0".into(), "h2/knobs.0".into()], true), ["h2/knobs.0", "dial"], "another hub's knob of the same number is free");
         let (mut c, t) = (Catch::default(), Instant::now());
         for i in 0..4 {
-            c.hears(&[plays("C:\\S\\Spotify.exe"), plays("C:\\H\\hubdeck.exe")], &takers(Some(&p), 3, true), &taken(Some(&p)), t + EVERY * i);
+            c.hears(&[plays("C:\\S\\Spotify.exe"), plays("C:\\H\\hubdeck.exe")], &takers(Some(&p), &knobs, true), &taken(Some(&p)), t + EVERY * i);
         }
         assert_eq!(c.controls().count(), 0);
     }

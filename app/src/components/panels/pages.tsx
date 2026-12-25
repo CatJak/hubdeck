@@ -1,5 +1,6 @@
 import { api, type EngineView, pageReachable } from "../../engine";
 import { confirmed, told } from "../../confirm";
+import { type DeckSnapshot, HUB_NAME_MAX, hubName } from "../../deck";
 import { useEffect, useState } from "react";
 import { type PageSource } from "./arrange";
 import { pageSources } from "../../pages";
@@ -26,6 +27,53 @@ function usePageSources(view: EngineView, open: boolean) {
   return sources;
 }
 
+/** More than one hub: the one shown, edited and arranged, and its name (a hub with none shows as
+ * its number). An empty name goes back to the number; Escape keeps the name as it was. */
+export function HubBar({ deck, hubs, hub, onHub }: { deck: DeckSnapshot; hubs: number[]; hub: number; onHub: (hub: number) => void }) {
+  useLanguage();
+  const [naming, setNaming] = useState<{ hub: number; name: string } | null>(null);
+  const label = (h: number) => hubName(deck, h) ?? String(h);
+  const submit = () => {
+    if (!naming) return;
+    const editing = naming;
+    setNaming(null);
+    if (editing.name.trim() !== (hubName(deck, editing.hub) ?? "")) api.setHubName(editing.hub, editing.name).catch((e) => told(t("hubs.renameFailed"), localizeError(String(e))));
+  };
+  return (
+    <nav className="page-bar hub-bar row" aria-label={t("hubs.title")}>
+      <span className="label">{t("hubs.title")}</span>
+      <span className="seg">
+        {hubs.map((h) => (
+          <button key={h} className={`tab${h === hub ? " is-active" : ""}`} aria-pressed={h === hub} title={t("hubs.show", { n: label(h) })} onClick={() => onHub(h)} onDoubleClick={() => setNaming({ hub: h, name: hubName(deck, h) ?? "" })}>
+            {label(h)}
+          </button>
+        ))}
+      </span>
+      {naming ? (
+        <form onSubmit={(e) => (e.preventDefault(), submit())}>
+          <input
+            className="input tab-input"
+            autoFocus
+            maxLength={HUB_NAME_MAX}
+            placeholder={t("hubs.name", { n: naming.hub })}
+            aria-label={t("hubs.nameOf", { n: naming.hub })}
+            value={naming.name}
+            onChange={(e) => setNaming({ ...naming, name: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") (e.preventDefault(), e.stopPropagation(), setNaming(null));
+            }}
+            onBlur={submit}
+          />
+        </form>
+      ) : (
+        <button className="tool ghost small" title={t("hubs.renameHelp")} onClick={() => setNaming({ hub, name: hubName(deck, hub) ?? "" })}>
+          {t("hubs.rename")}
+        </button>
+      )}
+    </nav>
+  );
+}
+
 export function PageBar({ view }: { view: EngineView }) {
   useLanguage();
   const profile = view.profile;
@@ -42,7 +90,7 @@ export function PageBar({ view }: { view: EngineView }) {
     setNaming(null);
     if (!name) return;
     if (editing.id) api.renamePage(profile.id, editing.id, name).catch((e) => console.error(e));
-    else api.createPage(profile.id, name, editing.from ?? null).then((p) => api.setPage(p.id)).catch((e) => told(t("pages.copyFailed"), localizeError(String(e))));
+    else api.createPage(profile.id, name, editing.from ?? null).then((p) => api.setPage(p.id, view.hub)).catch((e) => told(t("pages.copyFailed"), localizeError(String(e))));
   };
   return (
     <nav
@@ -58,11 +106,11 @@ export function PageBar({ view }: { view: EngineView }) {
         {t("pages.keys")}
       </span>
       <span className="seg" hidden={naming?.id === null}>
-        <button className={`tab${current === null ? " is-active" : ""}`} onClick={() => api.setPage(null)}>
+        <button className={`tab${current === null ? " is-active" : ""}`} onClick={() => api.setPage(null, view.hub)}>
           {t("pages.main")}
         </button>
         {pages.map((p) => (
-          <button key={p.id} className={`tab${current === p.id ? " is-active" : ""}`} onClick={() => api.setPage(p.id)}>
+          <button key={p.id} className={`tab${current === p.id ? " is-active" : ""}`} onClick={() => api.setPage(p.id, view.hub)}>
             {p.name}
           </button>
         ))}

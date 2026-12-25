@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ControlRef, LiveState } from "../deck";
-import { canRun, controlId, offeredActions, PRESETS_HIDDEN, themeTitle, THEMES, type EngineView } from "../engine";
+import { canRun, controlId, offeredActions, PRESETS_HIDDEN, shownOn, themeTitle, THEMES, type EngineView } from "../engine";
 import { search, type Found } from "../find";
 import { actionName, groupName, localizeAction, t, useLanguage, type Key } from "../i18n";
 import { SERVICE_NAME, useServices, type ServiceId } from "../services";
@@ -85,14 +85,17 @@ function useItems(live: LiveState, view: EngineView): Item[] {
     for (const id of Object.keys(services) as ServiceId[])
       out.push({ id: `svc:${id}`, title: SERVICE_NAME[id], where: t("place.services"), words: t("find.service"), icon: "link", order: 50, target: { to: "services", tab: "connections", show: `#svc-${id}` }, state: services[id] === "on" ? t("connections.stateConnected") : services[id] === "set" ? t("connections.stateSet") : t("connections.stateOff") });
     // what the controls of this profile's page do now
-    const page = view.state?.page ?? null;
     const actions = new Map((view.catalog?.actions ?? []).map((a) => [a.id, a]));
     for (const m of live.deck.modules) {
+      // the controls of the hubs that show this profile, each hub with its page
+      const shows = view.state && shownOn(view.state, m.hub ?? 1);
+      if (shows && shows.profile !== view.profile?.id) continue;
+      const page = shows?.page ?? null;
       const count = { keys: 15, faders: 5, knobs: 3, rollers: 2, dial: 1, base: 0 }[m.kind];
       for (let i = m.first ?? 0; i < (m.first ?? 0) + count; i++) {
-        const b = view.profile?.controls[controlId(m.kind, i, m.kind === "keys" ? page : null)];
+        const b = view.profile?.controls[controlId(m.kind, i, m.kind === "keys" ? page : null, "tap", m.hub)];
         if (!b) continue;
-        const c: ControlRef = { module: m.id, kind: m.kind, index: i };
+        const c: ControlRef = { module: m.id, kind: m.kind, index: i, hub: m.hub };
         const def = actions.get(b.action);
         const does = def ? actionName(def) : "";
         const label = b.look?.label?.replace(/\s+/g, " ").trim();
@@ -107,7 +110,7 @@ function useItems(live: LiveState, view: EngineView): Item[] {
     for (const th of THEMES) if (!PRESETS_HIDDEN.has(th.id) && canRun(th, [])) out.push({ id: `scene:${th.id}`, title: themeTitle(th.id), where: t("find.scene"), icon: "sparkles", order: 400, target: { to: "look", part: "scenes", show: `[data-scene="${th.id}"]` } });
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lang, services, live.deck.modules, view.profile, view.state?.profiles, view.state?.page, view.catalog]);
+  }, [lang, services, live.deck.modules, view.profile, view.state?.profiles, view.state?.page, view.state?.shown, view.catalog]);
 }
 
 /** One search over the whole window, in the middle of the bar and under Ctrl+K (an outside look at the window, 2026-12-21:

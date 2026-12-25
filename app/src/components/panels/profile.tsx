@@ -1,4 +1,4 @@
-import { api, type EngineView, type Metric, METRICS } from "../../engine";
+import { api, type EngineView, type Metric, METRICS, moveHub, type Profile } from "../../engine";
 import { type Key, localizeError, t, useLanguage } from "../../i18n";
 import { useEffect, useState } from "react";
 import { AppLinks, controlLabel, movedNote, useApps, useProfileDraft } from "./profiles";
@@ -7,6 +7,39 @@ import { pickImage } from "../Inspector";
 import { Icon } from "../Icon";
 import { confirmed, open, save } from "../../confirm";
 import { keepImported } from "./banner";
+
+/** Which hubs a profile switches when it takes over (its app in front, picked, tried): every hub,
+ * or the ones ticked; the other hubs keep what they showed. Only with more than one hub. */
+function ProfileHubs({ draft, hubs, label, onChange }: { draft: Profile; hubs: number[]; label: (hub: number) => string; onChange: (change: Partial<Profile>) => void }) {
+  const bound = draft.hubs ?? [];
+  // a hub the profile is bound to that is not attached now stays in the list
+  const all = [...new Set([...hubs, ...bound])].sort((a, b) => a - b);
+  const set = async (next: number[]) => {
+    const sorted = [...new Set(next)].sort((a, b) => a - b);
+    let p: Profile = { ...draft, hubs: sorted.length ? sorted : undefined };
+    // bound to one hub before and after: its controls can go with it (`h2/keys.4` -> `h3/keys.4`)
+    const [from, to] = [bound.length === 1 ? bound[0] : 0, sorted.length === 1 ? sorted[0] : 0];
+    if (from && to && from !== to && moveHub(p, from, to) !== p && (await confirmed(t("profile.hubsMove", { from: label(from), to: label(to) }), t("profile.hubsMoveOk")))) p = moveHub(p, from, to);
+    // only what changes is saved
+    onChange({ hubs: p.hubs, ...(p.controls !== draft.controls && { controls: p.controls }) });
+  };
+  return (
+    <div className="field">
+      <span className="label">{t("profile.hubs")}</span>
+      <span className="seg">
+        <button className={`tab${bound.length ? "" : " is-active"}`} aria-pressed={!bound.length} onClick={() => set([])}>
+          {t("profile.hubsAll")}
+        </button>
+        {all.map((h) => (
+          <button key={h} className={`tab${bound.includes(h) ? " is-active" : ""}`} aria-pressed={bound.includes(h)} onClick={() => set(bound.includes(h) ? bound.filter((x) => x !== h) : [...bound, h])}>
+            {label(h)}
+          </button>
+        ))}
+      </span>
+      <p className="help">{t("profile.hubsHelp")}</p>
+    </div>
+  );
+}
 
 export function ProfilePanel({ view, onClose }: { view: EngineView; onClose: () => void }) {
   useLanguage();
@@ -67,6 +100,7 @@ export function ProfilePanel({ view, onClose }: { view: EngineView; onClose: () 
           <input type="checkbox" checked={isFallback} disabled={isFallback} onChange={() => api.settings({ fallback: profile.id })} />
           {t("profile.fallback")}
         </label>
+        {((view.hubs?.length ?? 1) > 1 || !!draft.hubs?.length) && <ProfileHubs draft={draft} hubs={view.hubs ?? [1]} label={view.hubLabel ?? String} onChange={commit} />}
         <p className="help">{t("profile.switchingWhere")}</p>
       </section>
       <section className="sec">

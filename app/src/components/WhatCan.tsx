@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { api, type EngineView, type Motion } from "../engine";
+import { api, controlId, type EngineView, type Motion } from "../engine";
 import { IS_MAC, t, type Key, useLanguage } from "../i18n";
 import { Icon } from "./Icon";
 
@@ -76,7 +76,7 @@ function fitting(view: EngineView, kinds: string[], motion: Motion | null): [Can
   const controls = view.profile?.controls ?? {}, used = new Set(Object.values(controls).map((b) => b.action));
   const by = (id: string) => ALL.find((c) => c.id === id)!;
   const here = (id: string) => CANS.includes(by(id)) && (!by(id).key || !!view.catalog?.actions.some((a) => a.id === by(id).key));
-  const free = kinds.includes("knobs") && [0, 1, 2].some((i) => !controls[`knobs.${i}`]);
+  const free = kinds.includes("knobs") && [0, 1, 2].some((i) => !controls[controlId("knobs", i, null, "tap", view.hub)]);
   const all: [boolean, string, Key][] = [
     [free && !motion?.catch, "catch", "can.fit.catch"],
     [!!motion && !motion.hold && kinds.includes("dial") && (used.has("core.launch") || used.has("ha.toggle")), "hold", "can.fit.hold"],

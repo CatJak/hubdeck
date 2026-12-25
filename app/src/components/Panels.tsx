@@ -8,7 +8,7 @@ export { SaverPanel } from "./panels/saver";
 export { ProfilePanel, type SettingsSection, SETTINGS_SECTIONS } from "./panels/profile";
 export { SettingsPanel, LightsSettings, GALLERY_ONLINE } from "./panels/settings";
 export { ArrangePanel, BaseTurnPicker, ShareArrangement } from "./panels/arrange";
-export { PageBar } from "./panels/pages";
+export { HubBar, PageBar } from "./panels/pages";
 export { ScreensSettings, DeckTextSettings } from "./panels/screens";
 export { Connections, ServiceSheet } from "./panels/connections";
 export { GamesPanel, PluginLetter, PluginsList, RunSetting, PluginFileSheet } from "./panels/plugins";

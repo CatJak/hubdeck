@@ -1520,14 +1520,14 @@ export function Inspector({
   const [gesture, setGesture] = useState<Gesture>("tap");
   const canGesture = !!selected && pressable(selected.kind);
   const activeGesture = canGesture ? gesture : "tap";
-  const control = selected ? controlId(selected.kind, selected.index, page, activeGesture) : null;
+  const control = selected ? controlId(selected.kind, selected.index, page, activeGesture, selected.hub) : null;
   const stored = control && profile ? profile.controls[control] ?? null : null;
   const [draft, setDraft] = useState<Binding | null>(stored);
   // the attached modules' other keys of this page that do something: where "Apply this look to other
   // keys" can go (as in the full editor)
   const otherKeys: OtherKey[] =
     selected?.kind === "keys" && profile
-      ? keyPanels(page, keysModules(live.deck.modules))
+      ? keyPanels(page, keysModules(live.deck.modules), selected.hub)
           .flat()
           .filter((id) => id !== control && profile.controls[id])
           .map((id) => {
@@ -1664,7 +1664,7 @@ export function Inspector({
   const suggestions = (bound: boolean) =>
     profile && activeGesture === "tap" && selected.kind !== "dial" ? <Suggestions profile={profile} control={control} kind={selected.kind} bound={bound} onPick={(b) => (update(b, 0), setChoosing(false))} actions={view.catalog?.actions ?? []} icons={view.icons} /> : null;
   const gestureHelp = GESTURES.find(([g]) => g === activeGesture)?.[2];
-  const showGestureTabs = activeGesture !== "tap" || (["hold", "double"] as Gesture[]).some((g) => !!profile?.controls[controlId(selected.kind, selected.index, page, g)]);
+  const showGestureTabs = activeGesture !== "tap" || (["hold", "double"] as Gesture[]).some((g) => !!profile?.controls[controlId(selected.kind, selected.index, page, g, selected.hub)]);
   const canAccel = !!action?.inputs.includes("turn") && selected.kind !== "faders" && selected.kind !== "keys" && activeGesture === "tap";
   // Mochi is one pet: a Mochi control without a body picture of its own shows and changes the one
   // set elsewhere, first on the key that put it on the dial (owner, 2026-10-18: the dial showed his
@@ -1721,7 +1721,7 @@ export function Inspector({
       {canGesture && (showGestureTabs || (draft && !choosing)) && (
         <div className="gesture-tabs seg" role="tablist" aria-label={t("inspector.gesture")}>
           {GESTURES.map(([g, label]) => {
-            const bound = !!profile?.controls[controlId(selected.kind, selected.index, page, g)];
+            const bound = !!profile?.controls[controlId(selected.kind, selected.index, page, g, selected.hub)];
             return (
               <button key={g} role="tab" aria-selected={activeGesture === g} className={`tab${activeGesture === g ? " is-active" : ""}`} onClick={() => setGesture(g)}>
                 {g === "tap" && turns ? t("gesture.turnPress") : t(label)}
@@ -1775,7 +1775,7 @@ export function Inspector({
               setChoosing(false);
               // power keys go on the hold, so a brush of the key does not shut the computer down
               if (idea.hold && profile) {
-                api.setBinding(profile.id, controlId(selected.kind, selected.index, page, "hold"), structuredClone(idea.binding)).then(() => setGesture("hold"), (e) => console.error(e));
+                api.setBinding(profile.id, controlId(selected.kind, selected.index, page, "hold", selected.hub), structuredClone(idea.binding)).then(() => setGesture("hold"), (e) => console.error(e));
               } else update(structuredClone(idea.binding), 0);
             }}
             onClear={draft ? () => (update(null, 0), setChoosing(false)) : undefined}

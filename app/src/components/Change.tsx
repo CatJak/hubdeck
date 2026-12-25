@@ -86,18 +86,18 @@ function TipCard({ onError }: { onError: (m: string) => void }) {
 const firstSentence = (text: string) => /^.*?[.:](?=\s|$)/.exec(text)?.[0].replace(/:$/, ".") ?? text;
 
 /** Something ready to put on a key. `put` gives the ways it can be done on this profile. */
-type Ready = { id: string; name: string; why: string; words: string; icon: string; colour?: string; ways: (p: Profile, page: string | null) => Way[] };
+type Ready = { id: string; name: string; why: string; words: string; icon: string; colour?: string; ways: (p: Profile, page: string | null, hub?: number) => Way[] };
 
 /** Where a new key goes on this page: the free ones first, then the last two, where the least is lost. */
-function places(p: Profile, page: string | null, count: number): string[] {
-  const ids = Array.from({ length: count }, (_, i) => controlId("keys", i, page));
+function places(p: Profile, page: string | null, count: number, hub?: number): string[] {
+  const ids = Array.from({ length: count }, (_, i) => controlId("keys", i, page, "tap", hub));
   return [...ids.filter((id) => !p.controls[id]), ...ids.slice(-2).reverse()].slice(0, 3);
 }
 
 /** The ready things: what other deck owners use most (`ideas.ts`) and what this deck can do that they rarely know. */
 function readyThings(view: EngineView, keys: number): Ready[] {
-  const at = (name: string, binding: Profile["controls"][string], hold = false) => (p: Profile, page: string | null) =>
-    places(p, page, keys).map((id) => ({
+  const at = (name: string, binding: Profile["controls"][string], hold = false) => (p: Profile, page: string | null, hub?: number) =>
+    places(p, page, keys, hub).map((id) => ({
       name: t("change.newKey", { name }),
       profile: { ...p, controls: { ...p.controls, [hold ? `${id}:hold` : id]: p.keyStyle ? { ...binding, look: withTemplate(binding.look, p.keyStyle) } : binding } },
     }));
@@ -196,7 +196,7 @@ export function ChangePanel({ view, keys, actions, actionsAt, onForApp, kinds, o
         <span>{r.name}</span>
         <small>{r.why}</small>
       </span>
-      <button className="tool small" onClick={() => attempt((p) => r.ways(p, page))}>
+      <button className="tool small" onClick={() => attempt((p) => r.ways(p, page, view.hub))}>
         {t("change.try")}
       </button>
     </li>
@@ -262,7 +262,7 @@ export function ChangePanel({ view, keys, actions, actionsAt, onForApp, kinds, o
               tryKey={(action) => {
                 const r = things.find((x) => x.id === action);
                 return r ? (
-                  <button className="tool small" onClick={() => attempt((p) => r.ways(p, page))}>
+                  <button className="tool small" onClick={() => attempt((p) => r.ways(p, page, view.hub))}>
                     {t("change.try")}
                   </button>
                 ) : null;

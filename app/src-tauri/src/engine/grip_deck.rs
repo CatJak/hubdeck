@@ -115,7 +115,7 @@ impl Worker {
 
     /// What the key `id` lends, when a dial is there to take it and the key has no hold or double press of its own.
     fn lent_by(&self, id: &str) -> Option<(Lends, Binding)> {
-        if !self.deck.snapshot().modules.iter().any(|m| m.kind == "dial") {
+        if !self.deck.snapshot().modules.iter().any(|m| m.kind == "dial" && m.hub <= 1) {
             return None;
         }
         let binding = {
